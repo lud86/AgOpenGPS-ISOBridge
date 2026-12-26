@@ -32,6 +32,9 @@ namespace AgOpenGPS
 
         byte[] grnPixels = new byte[150001];
 
+        //sections painted one by one at the last frame
+        private bool wasPaintedApart;
+
         private bool isHeadlandClose = false;
 
         int deadCam = 0;
@@ -299,11 +302,15 @@ namespace AgOpenGPS
                                         vec2 pt = new vec2((cosSectionHeading * section[triStrip[j].currentStartSectionNum].positionLeft) + toolPos.easting,
                                                 (sinSectionHeading * section[triStrip[j].currentStartSectionNum].positionLeft) + toolPos.northing);
 
+                                        if (isobusTool.IsShifted) pt = section[triStrip[j].currentStartSectionNum].leftPoint;
+
                                         GL.Vertex3(pt.easting, pt.northing, 0);
 
                                         //Right side of triangle
                                         pt = new vec2((cosSectionHeading * section[triStrip[j].currentEndSectionNum].positionRight) + toolPos.easting,
                                            (sinSectionHeading * section[triStrip[j].currentEndSectionNum].positionRight) + toolPos.northing);
+
+                                        if (isobusTool.IsShifted) pt = section[triStrip[j].currentEndSectionNum].rightPoint;
 
                                         GL.Vertex3(pt.easting, pt.northing, 0);
 
@@ -801,8 +808,11 @@ namespace AgOpenGPS
             //rotate camera so heading matched fix heading in the world
             GL.Rotate(glm.toDegrees(toolPos.heading), 0, 0, 1);
 
-            GL.Translate(-toolPos.easting - Math.Sin(toolPos.heading) * 15,
-                -toolPos.northing - Math.Cos(toolPos.heading) * 15,
+            //the bottom row of the buffer: the tool, or the section that works furthest behind it (a spreader's curved pattern)
+            vec2 scanPos = isobusTool.ToolPoint(0, isobusTool.Furthest);
+
+            GL.Translate(-scanPos.easting - Math.Sin(toolPos.heading) * 15,
+                -scanPos.northing - Math.Cos(toolPos.heading) * 15,
                 0);
 
             #region Draw to Back Buffer
@@ -813,10 +823,10 @@ namespace AgOpenGPS
             //to draw or not the triangle patch
             bool isDraw;
 
-            double pivEplus = toolPos.easting + 50;
-            double pivEminus = toolPos.easting - 50;
-            double pivNplus = toolPos.northing + 50;
-            double pivNminus = toolPos.northing - 50;
+            double pivEplus = scanPos.easting + 50;
+            double pivEminus = scanPos.easting - 50;
+            double pivNplus = scanPos.northing + 50;
+            double pivNminus = scanPos.northing - 50;
 
             //draw patches j= # of sections
             for (int j = 0; j < triStrip.Count; j++)
@@ -946,7 +956,7 @@ namespace AgOpenGPS
                 for (int j = 0; j < tool.numOfSections; j++)
                 {
                     //only one first left point, the rest are all rights moved over to left
-                    isLeftIn = j == 0 ? bnd.IsPointInsideFenceArea(section[j].leftPoint) : isRightIn;
+                    isLeftIn = j == 0 || isobusTool.IsShifted ? bnd.IsPointInsideFenceArea(section[j].leftPoint) : isRightIn;
                     isRightIn = bnd.IsPointInsideFenceArea(section[j].rightPoint);
 
                     if (!tool.isSectionOffWhenOut)
@@ -992,6 +1002,10 @@ namespace AgOpenGPS
             if ((rpOnHeight < rpToolHeight && bnd.isHeadlandOn)) rpHeight = rpToolHeight + 2;
             else rpHeight = rpOnHeight + 2;
 
+            //rows from the bottom of the buffer to the tool, and to the section least far behind
+            int toolRow = isobusTool.ToolRow;
+            if (isobusTool.IsShifted) rpHeight = Math.Max(rpOnHeight + isobusTool.RowOfNearest, toolRow) + 2;
+
             if (rpHeight > 290) rpHeight = 290;
             if (rpHeight < 8) rpHeight = 8;
 
@@ -1012,25 +1026,33 @@ namespace AgOpenGPS
             double deg = glm.toDegrees(Math.Atan(theta));
 
             //tram and hydraulics
-            if (tram.displayMode > 0 && tool.width > vehicle.VehicleConfig.TrackWidth)
+            int toolStart = toolRow * tool.rpWidth;
+            if (tram.displayMode > 0 && tool.width > vehicle.VehicleConfig.TrackWidth && toolRow >= 0 && toolRow < (int)rpHeight)
             {
                 tram.controlByte = 0;
                 //1 pixels in is there a tram line?
                 if (tram.isOuter)
                 {
-                    if (grnPixels[tool.rpWidth - (int)(tram.halfWheelTrack * 10)] == 245 || tram.isRightManualOn) tram.controlByte += 1;
-                    if (grnPixels[(int)(tram.halfWheelTrack * 10)] == 245 || tram.isLeftManualOn) tram.controlByte += 2;
+                    if (grnPixels[toolStart + tool.rpWidth - (int)(tram.halfWheelTrack * 10)] == 245 || tram.isRightManualOn) tram.controlByte += 1;
+                    if (grnPixels[toolStart + (int)(tram.halfWheelTrack * 10)] == 245 || tram.isLeftManualOn) tram.controlByte += 2;
                 }
                 else
                 {
-                    if (grnPixels[tool.rpWidth / 2 + (int)(tram.halfWheelTrack * 10)] == 245 || tram.isRightManualOn) tram.controlByte += 1;
-                    if (grnPixels[tool.rpWidth / 2 - (int)(tram.halfWheelTrack * 10)] == 245 || tram.isLeftManualOn) tram.controlByte += 2;
+                    if (grnPixels[toolStart + tool.rpWidth / 2 + (int)(tram.halfWheelTrack * 10)] == 245 || tram.isRightManualOn) tram.controlByte += 1;
+                    if (grnPixels[toolStart + tool.rpWidth / 2 - (int)(tram.halfWheelTrack * 10)] == 245 || tram.isLeftManualOn) tram.controlByte += 2;
                 }
             }
             else tram.controlByte = 0;
 
             //determine if in or out of headland, do hydraulics if on
-            if (bnd.isHeadlandOn)
+            if (bnd.isHeadlandOn && isobusTool.IsShifted)
+            {
+                //the buffer starts far behind the tool: look at the headland's shape instead
+                isHeadlandClose = isobusTool.IsWorkAhead();
+                bnd.isToolInHeadland = bnd.isToolOuterPointsInHeadland && !isHeadlandClose;
+                bnd.SetHydPosition();
+            }
+            else if (bnd.isHeadlandOn)
             {
                 //calculate the slope
                 double m = (vehicle.hydLiftLookAheadDistanceRight - vehicle.hydLiftLookAheadDistanceLeft) / tool.rpWidth;
@@ -1111,8 +1133,8 @@ namespace AgOpenGPS
 
                 for (int pos = start; pos <= end; pos++)
                 {
-                    startHeight = (int)(tool.lookAheadDistanceOffPixelsLeft + (mOff * pos)) * tool.rpWidth + pos;
-                    endHeight = (int)(tool.lookAheadDistanceOnPixelsLeft + (mOn * pos)) * tool.rpWidth + pos;
+                    startHeight = isobusTool.ScanRow(j, tool.lookAheadDistanceOffPixelsLeft + (mOff * pos), rpHeight) * tool.rpWidth + pos;
+                    endHeight = isobusTool.ScanRow(j, tool.lookAheadDistanceOnPixelsLeft + (mOn * pos), rpHeight) * tool.rpWidth + pos;
 
                     for (int a = startHeight; a <= endHeight; a += tool.rpWidth)
                     {
@@ -1159,8 +1181,8 @@ namespace AgOpenGPS
 
                             for (int pos = start; pos <= end; pos++)
                             {
-                                startHeight = (int)(tool.lookAheadDistanceOffPixelsLeft + (mOff * pos)) * tool.rpWidth + pos;
-                                endHeight = (int)(tool.lookAheadDistanceOnPixelsLeft + (mOn * pos)) * tool.rpWidth + pos;
+                                startHeight = isobusTool.ScanRow(j, tool.lookAheadDistanceOffPixelsLeft + (mOff * pos), rpHeight) * tool.rpWidth + pos;
+                                endHeight = isobusTool.ScanRow(j, tool.lookAheadDistanceOnPixelsLeft + (mOn * pos), rpHeight) * tool.rpWidth + pos;
 
                                 for (int a = startHeight; a <= endHeight; a += tool.rpWidth)
                                 {
@@ -1306,6 +1328,18 @@ namespace AgOpenGPS
                 }
             }
 
+            //sections that aren't in line are each painted on their own, as with a color for each
+            bool isPaintedApart = tool.isMultiColoredSections || isobusTool.IsShifted;
+            if (isPaintedApart != wasPaintedApart)
+            {
+                wasPaintedApart = isPaintedApart;
+                for (int j = 0; j < triStrip.Count; j++)
+                {
+                    if (triStrip[j].isDrawing) triStrip[j].TurnMappingOff();
+                }
+                lastNumber = 0;
+            }
+
             //there has been a status change of section on/off
             if (number != lastNumber)
             {
@@ -1320,7 +1354,7 @@ namespace AgOpenGPS
                             triStrip[j].TurnMappingOff();
                     }
                 }
-                else if (!tool.isMultiColoredSections)
+                else if (!isPaintedApart)
                 {
                     //set the start and end positions from section points
                     for (int j = 0; j < tool.numOfSections; j++)
@@ -1399,7 +1433,7 @@ namespace AgOpenGPS
                         }
                     }
                 }
-                else if (tool.isMultiColoredSections) //could be else only but this is more clear
+                else //each section on its own
                 {
                     //set the start and end positions from section points
                     for (int j = 0; j < tool.numOfSections; j++)

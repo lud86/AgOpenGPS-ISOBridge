@@ -270,6 +270,9 @@ namespace AgOpenGPS
         /// </summary>
         public CISOBUS isobus;
 
+        //the ISOBUS implement as a tool, and where its sections work (a spreader's curved pattern)
+        public CIsobusTool isobusTool;
+
         /// <summary>
         /// Smart WAS Calibration for intelligent WAS zero point determination
         /// </summary>
@@ -404,6 +407,7 @@ namespace AgOpenGPS
             displayBrightness = new CWindowsSettingsBrightnessController(Properties.Settings.Default.setDisplay_isBrightnessOn);
 
             isobus = new CISOBUS(this);
+            isobusTool = new CIsobusTool(this);
 
             //Smart WAS Calibration system
             smartWAS = new CSmartWAS(this);
@@ -411,6 +415,7 @@ namespace AgOpenGPS
 
         private void FormGPS_Load(object sender, EventArgs e)
         {
+            btnIsobusSectionControl.MouseUp += (s, a) => { if (a.Button == MouseButtons.Right) isobusTool.ShowForm(); };
             Log.EventWriter("Program Started: "
                 + DateTime.Now.ToString("f", CultureInfo.InvariantCulture));
             Log.EventWriter("AOG Version: " + Application.ProductVersion.ToString(CultureInfo.InvariantCulture));

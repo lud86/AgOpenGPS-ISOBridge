@@ -246,6 +246,13 @@ namespace AgOpenGPS
                             byte[] pgnData = new byte[length];
                             Array.Copy(data, 5, pgnData, 0, length);
                             isobus.DeserializeHeartbeat(pgnData);
+                            isobusTool.Service?.Heard(data);
+                            break;
+                        }
+
+                    case 0xF8: // what the ISOBUS implement says of its sections, from AgIO
+                        {
+                            isobusTool.Service?.Live.Unpack(data, 5, data[4]);
                             break;
                         }
 
@@ -261,6 +268,7 @@ namespace AgOpenGPS
                         {
                             //{ 0x80, 0x81, 0x7f, 221, number bytes, seconds to display, mystery byte, 98,99,100,101, CRC };
                             if (data.Length < 9) break;
+                            isobusTool.Service?.Heard(data);
 
                             if (isHardwareMessages)
                             {

@@ -207,6 +207,26 @@ namespace AgOpenGPS
             GLW.DrawLineLoopPrimitiveLayered(vertices, backgroundLineStyle, foregroundLineStyle);
         }
 
+        //one line across the tool, or a piece of it for each section where the sections aren't in line. Between GL.Begin and GL.End
+        private void DrawLookAheadLine(double leftPixels, double rightPixels, double trailingTool)
+        {
+            if (!mf.isobusTool.IsShifted)
+            {
+                GL.Vertex3(farLeftPosition, leftPixels * 0.1 + trailingTool, 0);
+                GL.Vertex3(farRightPosition, rightPixels * 0.1 + trailingTool, 0);
+                return;
+            }
+
+            double slope = (rightPixels - leftPixels) / (farRightPosition - farLeftPosition);
+            for (int j = 0; j < numOfSections; j++)
+            {
+                double line = trailingTool + mf.isobusTool.AheadOf(j);
+                double left = mf.section[j].positionLeft, right = mf.section[j].positionRight;
+                GL.Vertex3(left, (leftPixels + slope * (left - farLeftPosition)) * 0.1 + line, 0);
+                GL.Vertex3(right, (leftPixels + slope * (right - farLeftPosition)) * 0.1 + line, 0);
+            }
+        }
+
         public void DrawTool()
         {
             //translate and rotate at pivot axle
@@ -276,13 +296,11 @@ namespace AgOpenGPS
 
                 //lookahead section on
                 GL.Color3(0.20f, 0.7f, 0.2f);
-                GL.Vertex3(mf.tool.farLeftPosition, (mf.tool.lookAheadDistanceOnPixelsLeft) * 0.1 + trailingTool, 0);
-                GL.Vertex3(mf.tool.farRightPosition, (mf.tool.lookAheadDistanceOnPixelsRight) * 0.1 + trailingTool, 0);
+                DrawLookAheadLine(lookAheadDistanceOnPixelsLeft, lookAheadDistanceOnPixelsRight, trailingTool);
 
                 //lookahead section off
                 GL.Color3(0.70f, 0.2f, 0.2f);
-                GL.Vertex3(mf.tool.farLeftPosition, (mf.tool.lookAheadDistanceOffPixelsLeft) * 0.1 + trailingTool, 0);
-                GL.Vertex3(mf.tool.farRightPosition, (mf.tool.lookAheadDistanceOffPixelsRight) * 0.1 + trailingTool, 0);
+                DrawLookAheadLine(lookAheadDistanceOffPixelsLeft, lookAheadDistanceOffPixelsRight, trailingTool);
 
                 if (mf.vehicle.isHydLiftOn)
                 {
@@ -325,12 +343,13 @@ namespace AgOpenGPS
                 }
 
                 double mid = (mf.section[j].positionRight - mf.section[j].positionLeft) / 2 + mf.section[j].positionLeft;
+                double line = trailingTool + mf.isobusTool.AheadOf(j);
                 XyCoord[] vertices = {
-                    new XyCoord(mf.section[j].positionLeft, trailingTool),
-                    new XyCoord(mf.section[j].positionLeft, trailingTool - hite),
-                    new XyCoord(mid, trailingTool - hite * 1.5),
-                    new XyCoord(mf.section[j].positionRight, trailingTool - hite),
-                    new XyCoord(mf.section[j].positionRight, trailingTool),
+                    new XyCoord(mf.section[j].positionLeft, line),
+                    new XyCoord(mf.section[j].positionLeft, line - hite),
+                    new XyCoord(mid, line - hite * 1.5),
+                    new XyCoord(mf.section[j].positionRight, line - hite),
+                    new XyCoord(mf.section[j].positionRight, line),
                 };
                 GLW.DrawTriangleFanPrimitive(vertices);
 

@@ -1,4 +1,5 @@
-﻿using Microsoft.Win32;
+﻿using AgLibrary.Isobus;
+using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -34,6 +35,42 @@ namespace AgIO
         public bool WaitingForIp { get; private set; }
         public bool LinkBad => linkBad;   // TC lance mais le PCB ne repond pas
         public bool StoppedUnexpectedly { get; private set; }
+
+        // ---- What the implement says of its sections (a spreader's pattern), heard on the ISOBridge next to the TC ----
+        public Action<byte[]> SendImplementToAog;             // set by FormLoop: the data of PGN 248
+        private readonly LiveGeometry implementGeometry = new LiveGeometry();
+        private IsoBridgeListener implementListener;
+        private volatile bool implementChanged;
+        private DateTime lastImplementSentUtc = DateTime.MinValue;
+
+        private void StartImplementListener(string ip)
+        {
+            StopImplementListener();
+            try
+            {
+                implementListener = new IsoBridgeListener(System.Net.IPAddress.Parse(ip),
+                    (id, packet, at) => { if (implementGeometry.Heard(id, packet, at)) implementChanged = true; });
+            }
+            catch (System.Net.Sockets.SocketException ex) { AppendLog(">>> Ecoute de l'outil impossible : " + ex.Message); }
+        }
+
+        private void StopImplementListener()
+        {
+            implementListener?.Dispose();
+            implementListener = null;
+            implementGeometry.Clear();
+        }
+
+        // At once after a change (when the implement has finished saying it), and every 2 s for an AgOpenGPS started later
+        private void SendImplement()
+        {
+            if (implementListener == null) return;
+            bool due = (DateTime.UtcNow - lastImplementSentUtc).TotalSeconds >= 2;
+            if (!due && !(implementChanged && implementGeometry.Quiet)) return;
+            implementChanged = false;
+            lastImplementSentUtc = DateTime.UtcNow;
+            foreach (byte[] message in implementGeometry.Pack()) SendImplementToAog?.Invoke(message);
+        }
 
         private void NotifyStateChanged()
         {
@@ -139,6 +176,10 @@ namespace AgIO
             };
             linkTimer.Start();
 
+            var implementTimer = new System.Windows.Forms.Timer { Interval = 200 };
+            implementTimer.Tick += (s, e) => SendImplement();
+            implementTimer.Start();
+
             cboxRadioAdapter.SelectedIndex = Properties.Settings.Default.isobus_canAdapterIndex;
             cboxRadioChannel.SelectedIndex = Properties.Settings.Default.isobus_canChannelIndex;
         }
@@ -240,6 +281,9 @@ namespace AgIO
                     UpdateComponentVisibility();
                     NotifyStateChanged();
                 };
+                // Before the TC: the implement says its distances as soon as a TC asks for them
+                if (udp) StartImplementListener(txtUdpIp.Text.Trim()); else StopImplementListener();
+
                 aogTaskControllerProcess.Start();
                 aogTaskControllerProcess.BeginOutputReadLine();
 
@@ -259,6 +303,7 @@ namespace AgIO
             try
             {
                 stopRequested = true;
+                StopImplementListener();
                 if (aogTaskControllerProcess == null || aogTaskControllerProcess.HasExited)
                     return;
 

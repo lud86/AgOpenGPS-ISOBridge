@@ -45,7 +45,8 @@ namespace AgOpenGPS
 
                 for (int j = 0; j < mf.tool.numOfSections; j++)
                 {
-                    isLeftInWk = j == 0 ? IsPointInsideHeadArea(mf.section[j].leftPoint) : isRightInWk;
+                    //with a curved pattern each section has its own two points
+                    isLeftInWk = j == 0 || mf.isobusTool.IsShifted ? IsPointInsideHeadArea(mf.section[j].leftPoint) : isRightInWk;
                     isRightInWk = IsPointInsideHeadArea(mf.section[j].rightPoint);
 
                     //save left side
@@ -58,6 +59,13 @@ namespace AgOpenGPS
 
                 //save right side
                 mf.tool.isRightSideInHeadland = !isRightInWk;
+
+                //the lift follows the tool itself, not where its fertiliser lands
+                if (mf.isobusTool.IsShifted)
+                {
+                    mf.tool.isLeftSideInHeadland = !IsPointInsideHeadArea(mf.isobusTool.ToolPoint(mf.tool.farLeftPosition, 0));
+                    mf.tool.isRightSideInHeadland = !IsPointInsideHeadArea(mf.isobusTool.ToolPoint(mf.tool.farRightPosition, 0));
+                }
 
                 //is the tool in or out based on endpoints
                 isToolOuterPointsInHeadland = mf.tool.isLeftSideInHeadland && mf.tool.isRightSideInHeadland;
@@ -80,9 +88,11 @@ namespace AgOpenGPS
 
                 for (int j = 0; j < mf.tool.numOfSections; j++)
                 {
-                    bool isLookLeftIn = j == 0 ? IsPointInsideHeadArea(new vec2(
-                        mf.section[j].leftPoint.easting + (sinAB * mf.tool.lookAheadDistanceOnPixelsLeft * 0.1),
-                        mf.section[j].leftPoint.northing + (cosAB * mf.tool.lookAheadDistanceOnPixelsLeft * 0.1))) : isLookRightIn;
+                    //pos is still the left edge of this section
+                    double startHeight = (mf.tool.lookAheadDistanceOnPixelsLeft + (mOn * pos)) * 0.1;
+                    bool isLookLeftIn = j == 0 || mf.isobusTool.IsShifted ? IsPointInsideHeadArea(new vec2(
+                        mf.section[j].leftPoint.easting + (sinAB * startHeight),
+                        mf.section[j].leftPoint.northing + (cosAB * startHeight))) : isLookRightIn;
 
                     pos += mf.section[j].rpSectionWidth;
                     double endHeight = (mf.tool.lookAheadDistanceOnPixelsLeft + (mOn * pos)) * 0.1;

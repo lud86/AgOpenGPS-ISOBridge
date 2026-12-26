@@ -94,6 +94,8 @@ namespace AgOpenGPS
         //Timer triggers at 125 msec
         private void tmrWatchdog_tick(object sender, EventArgs e)
         {
+            isobusTool.Tick();
+
             if (sentenceCounter == 19)
             {
                 Log.EventWriter("No GPS Warning - Lost GPS");

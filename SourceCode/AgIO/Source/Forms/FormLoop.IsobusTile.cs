@@ -37,7 +37,24 @@ namespace AgIO
 
             isobusForm.AutoIpProvider = GetAutoModuleIp;
             isobusForm.StateChanged += UpdateIsobusTile;
+            isobusForm.SendImplementToAog = SendImplementToAog;
             UpdateIsobusTile();
+        }
+
+        // PGN 248: what the ISOBUS implement says of its sections, one CAN frame after the other (4 bytes of identifier, 8 of data)
+        private void SendImplementToAog(byte[] frames)
+        {
+            byte[] message = new byte[frames.Length + 6];
+            message[0] = 0x80;
+            message[1] = 0x81;
+            message[2] = 0x7F;
+            message[3] = 248;
+            message[4] = (byte)frames.Length;
+            frames.CopyTo(message, 5);
+            int crc = 0;
+            for (int i = 2; i < message.Length - 1; i++) crc += message[i];
+            message[message.Length - 1] = (byte)crc;
+            SendToLoopBackMessageAOG(message);
         }
 
         // vert = TC lance et PCB OK, jaune = TC lance mais PCB muet, orange = attente de l'IP du PCB, rouge = TC arrete de lui-meme

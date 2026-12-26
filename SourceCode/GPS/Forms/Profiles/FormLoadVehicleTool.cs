@@ -293,6 +293,7 @@ namespace AgOpenGPS.Forms.Profiles
 
             File.Move(oldPath, newPath);
             Log.EventWriter($"Tool renamed: {oldName} -> {newName}");
+            _formGPS.isobusTool.Service?.Renamed(oldName, newName);
 
             // If we renamed the active profile, update registry
             if (oldName == RegistrySettings.toolProfileName)

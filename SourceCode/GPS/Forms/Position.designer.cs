@@ -1164,6 +1164,9 @@ namespace AgOpenGPS
             //positions and headings 
             CalculatePositionHeading();
 
+            //an ISOBUS spreader along a border: one side wider or narrower
+            isobusTool.ApplyEdges();
+
             //calculate lookahead at full speed, no sentence misses
             CalculateSectionLookAhead(toolPos.northing, toolPos.easting, cosSectionHeading, sinSectionHeading);
 
@@ -1444,6 +1447,9 @@ namespace AgOpenGPS
                 else sped = rightSpeed;
                 section[j].speedPixels = section[j].speedPixels * 0.7 + sped * 0.3;
             }
+
+            //the speeds above are the tool's own; from here on the points are where each section works
+            isobusTool.ShiftSectionPoints();
         }
 
         //perimeter and boundary point generation

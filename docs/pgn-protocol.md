@@ -162,6 +162,17 @@ EndPoint epAgIO = new IPEndPoint(IPAddress.Parse("127.255.255.255"), 17777);
 | 6 | Num Sections | byte | Number of sections (0 = no implement) |
 | 7+ | Section States | byte[] | Bitmask per section, 1 bit per section |
 
+#### PGN 0xF8 (248) - ISOBUS Implement Geometry (AgIO→AOG)
+
+What the implement says of its sections, heard by AgIO on the ISOBridge (UDP 9200): after a change, and every 2 s.
+
+**Length:** n x 12 data bytes, 20 frames at most
+
+| Bytes | Field | Type | Description |
+|-------|-------|------|-------------|
+| 0-3 | Identifier | uint32 | 29-bit CAN identifier: process data (PGN 0xCB00) or address claim (0xEE00) |
+| 4-11 | Data | byte[8] | DDI 134, 135, 67, 205 or 206 of an element, or the ISOBUS NAME |
+
 ### Sending PGNs (to AgIO/Steer Module/TC)
 
 #### PGN 0xF1 (241) - Section Control Enable Request (AOG→TC)
