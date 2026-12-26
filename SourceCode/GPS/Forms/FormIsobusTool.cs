@@ -70,7 +70,7 @@ namespace AgOpenGPS.Forms
 
             ImplementLayout layout = service.Layout;
             string text = $"Outil AgOpenGPS : {(service.Profile == "" ? "pas encore créé" : service.Profile)}{(service.InUse ? " (utilisé)" : "")}\r\n"
-                + $"{layout.Widths.Count} tronçons, {layout.Width:0.00} m\r\n";
+                + $"{layout.Widths.Count} tronçons, {layout.Width:0.00} m{(service.InUse ? $", passages tous les {mf.tool.width - mf.tool.overlap:0.00} m" : "")}\r\n";
             if (service.Behind != null && service.Behind.Any(b => Math.Abs(b) > 0.05))
             {
                 text += $"Nappe : de {service.Behind.Min():0.0} à {service.Behind.Max():0.0} m derrière l'attelage\r\n";
