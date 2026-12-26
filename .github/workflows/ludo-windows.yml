@@ -1,0 +1,44 @@
+name: Windows (Ludovic)
+
+# Compile, teste, puis publie une Release a chaque modification de main. Une branche ludo/... est seulement compilee et testee.
+on:
+  push:
+    branches: [main, 'ludo/**']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  SOLUTION: ./SourceCode/AgOpenGPS.sln
+  VERSION: 6.8.6
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - name: Compile
+        run: dotnet build $env:SOLUTION -p:Version=$env:VERSION
+      - name: Test
+        run: dotnet test --no-build $env:SOLUTION --logger "console;verbosity=normal"
+      - name: Publish
+        run: dotnet publish --configuration Release $env:SOLUTION -p:Version=$env:VERSION
+      - name: Zip
+        id: zip
+        run: |
+          $sha = $env:GITHUB_SHA.Substring(0, 7)
+          Compress-Archive -Path ./AgOpenGPS/* -DestinationPath "AgOpenGPS-ISOBridge.zip"
+          "tag=$env:VERSION-isobridge-$sha" >> $env:GITHUB_OUTPUT
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AgOpenGPS-ISOBridge
+          path: AgOpenGPS-ISOBridge.zip
+      - name: Release
+        if: github.ref_name == 'main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ steps.zip.outputs.tag }}" AgOpenGPS-ISOBridge.zip --target $env:GITHUB_SHA --title "AgOpenGPS ${{ steps.zip.outputs.tag }}" --notes "Dezipper dans un dossier neuf, puis lancer AgOpenGPS.exe."
