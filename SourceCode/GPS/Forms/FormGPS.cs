@@ -273,6 +273,12 @@ namespace AgOpenGPS
         //the ISOBUS implement as a tool, and where its sections work (a spreader's curved pattern)
         public CIsobusTool isobusTool;
 
+        //the ISOBUS terminal beside the map, and joysticks
+        public CTerminal terminal;
+
+        //variable rate from prescription maps
+        public CRateMap rateMap;
+
         /// <summary>
         /// Smart WAS Calibration for intelligent WAS zero point determination
         /// </summary>
@@ -408,6 +414,8 @@ namespace AgOpenGPS
 
             isobus = new CISOBUS(this);
             isobusTool = new CIsobusTool(this);
+            terminal = new CTerminal(this);
+            rateMap = new CRateMap(this);
 
             //Smart WAS Calibration system
             smartWAS = new CSmartWAS(this);
@@ -415,6 +423,7 @@ namespace AgOpenGPS
 
         private void FormGPS_Load(object sender, EventArgs e)
         {
+            AddIsobusPanels();
             btnIsobusSectionControl.MouseUp += (s, a) => { if (a.Button == MouseButtons.Right) isobusTool.ShowForm(); };
             Log.EventWriter("Program Started: "
                 + DateTime.Now.ToString("f", CultureInfo.InvariantCulture));
@@ -1075,7 +1084,7 @@ namespace AgOpenGPS
             if (f != null)
             {
                 f.Top = this.Height / 3 + this.Top;
-                f.Left = this.Width - 400 + this.Left;
+                f.Left = MapWidth - 400 + this.Left;
             }
         }
 
@@ -1109,7 +1118,7 @@ namespace AgOpenGPS
             if (f != null)
             {
                 f.Top = this.Top + 75;
-                f.Left = this.Left + this.Width - 380;
+                f.Left = this.Left + MapWidth - 380;
             }
         }
 

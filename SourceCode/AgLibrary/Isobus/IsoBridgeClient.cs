@@ -7,23 +7,25 @@ using System.Threading;
 namespace AgLibrary.Isobus
 {
     /// <summary>
-    /// Listens to the implement bus through the ISOBridge of the ECU (UDP 9200, "AC" protocol version 1), next to
-    /// AOG-TaskController: a client of its own that never puts a frame on the bus. The bridge takes four clients.
-    /// Threads: a reader of its own, which calls <c>heard</c>.
+    /// A program on the implement bus through the ISOBridge of the ECU (UDP 9200, "AC" protocol version 1), next to
+    /// AOG-TaskController: a client of its own. It puts nothing on the bus but what <see cref="Send(uint, byte[], int)"/>
+    /// is given. The bridge takes four clients, and passes each one's frames on to the others.
+    /// Threads: a reader of its own, which calls <c>heard</c>; Send from any thread.
     /// </summary>
-    public sealed class IsoBridgeListener : IDisposable
+    public sealed class IsoBridgeClient : IDisposable
     {
         public const int Port = 9200;
         private const int Header = 8, FrameSize = 16, AckBody = 28, GoneMs = 5000;
         private const byte Data = 1, Hello = 2, HelloAck = 3, Bye = 5, Full = 0xFF;
-        private const string ClientName = "AgIO-epandeur"; // 16 bytes at most, shown on the ECU's page
 
-        public delegate void FrameHandler(uint id, byte[] packet, int dataAt);
+        public delegate void FrameHandler(uint id, byte[] packet, int dataAt, int length);
 
+        private readonly string _name;
         private readonly Socket _socket;
         private readonly IPEndPoint _bridge;
         private readonly FrameHandler _heard;
         private readonly Timer _hello;
+        private readonly object _sending = new object();
         private ushort _sequence;
         private volatile bool _closed;
         private long _lastAck = long.MinValue / 2;
@@ -32,13 +34,15 @@ namespace AgLibrary.Isobus
         public bool IsFull { get; private set; }
         public bool IsConnected => !_closed && Now - Interlocked.Read(ref _lastAck) < GoneMs;
 
-        public IsoBridgeListener(IPAddress bridge, FrameHandler heard, int port = Port)
+        /// <param name="name">Shown on the ECU's page; 16 bytes at most.</param>
+        public IsoBridgeClient(IPAddress bridge, string name, FrameHandler heard, int port = Port)
         {
+            _name = name;
             _bridge = new IPEndPoint(bridge, port);
             _heard = heard;
             _socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp) { ReceiveBufferSize = 1 << 20 };
             _socket.Bind(new IPEndPoint(IPAddress.Any, 0));
-            new Thread(Read) { IsBackground = true, Name = "IsoBridgeListener" }.Start();
+            new Thread(Read) { IsBackground = true, Name = "IsoBridge " + name }.Start();
             // The keepalive is also how the bridge learns this client again after it restarts.
             _hello = new Timer(_ => SayHello(), null, 0, 1000);
         }
@@ -49,20 +53,33 @@ namespace AgLibrary.Isobus
         {
             var body = new byte[20];
             body[0] = 1; // a program on the PC; no echo
-            Encoding.ASCII.GetBytes(ClientName).CopyTo(body, 4);
-            Send(Hello, body);
+            Encoding.ASCII.GetBytes(_name).CopyTo(body, 4);
+            Send(Hello, 0, body);
         }
 
-        private void Send(byte type, byte[] body)
+        /// <summary>A frame (29 bit identifier, 8 bytes at most) to the bus and to the bridge's other clients.</summary>
+        public void Send(uint id, byte[] data, int length)
+        {
+            var body = new byte[FrameSize];
+            BitConverter.GetBytes(id & 0x1FFFFFFF | 0x80000000).CopyTo(body, 0);
+            body[4] = (byte)length;
+            Array.Copy(data, 0, body, 8, length);
+            Send(Data, 1, body);
+        }
+
+        private void Send(byte type, byte count, byte[] body)
         {
             var b = new byte[Header + body.Length];
-            b[0] = (byte)'A'; b[1] = (byte)'C'; b[2] = 1; b[3] = type;
-            b[4] = (byte)_sequence; b[5] = (byte)(_sequence >> 8);
-            _sequence++;
+            b[0] = (byte)'A'; b[1] = (byte)'C'; b[2] = 1; b[3] = type; b[6] = count;
             body.CopyTo(b, Header);
-            try { _socket.SendTo(b, _bridge); }
-            catch (SocketException) { }          // no network yet: next second
-            catch (ObjectDisposedException) { }
+            lock (_sending)
+            {
+                b[4] = (byte)_sequence; b[5] = (byte)(_sequence >> 8);
+                _sequence++;
+                try { _socket.SendTo(b, _bridge); }
+                catch (SocketException) { }          // no network yet: next second
+                catch (ObjectDisposedException) { }
+            }
         }
 
         private void Read()
@@ -88,7 +105,7 @@ namespace AgLibrary.Isobus
                     {
                         int at = Header + i * FrameSize;
                         uint id = BitConverter.ToUInt32(b, at);
-                        if ((id & 0x80000000) != 0 && b[at + 4] == 8) _heard(id & 0x1FFFFFFF, b, at + 8);
+                        if ((id & 0x80000000) != 0 && b[at + 4] <= 8) _heard(id & 0x1FFFFFFF, b, at + 8, b[at + 4]);
                     }
                 }
             }
@@ -98,7 +115,7 @@ namespace AgLibrary.Isobus
         {
             if (_closed) return;
             _hello.Dispose();
-            Send(Bye, new byte[0]);
+            Send(Bye, 0, new byte[0]);
             _closed = true;
             _socket.Close();
         }

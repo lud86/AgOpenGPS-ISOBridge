@@ -114,6 +114,8 @@ namespace AgOpenGPS
 
                     if (isGridOn) worldGrid.DrawWorldGrid(worldGridColor);
 
+                    rateMap.Draw();
+
                     if (isDrawPolygons) GL.PolygonMode(MaterialFace.Front, PolygonMode.Line);
 
                     #endregion

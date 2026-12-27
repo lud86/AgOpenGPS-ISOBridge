@@ -1,0 +1,93 @@
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Linq;
+using System.Windows.Forms;
+using AgLibrary.VirtualTerminal;
+using AgOpenGPS.Forms.Isobus;
+using Newtonsoft.Json.Linq;
+
+namespace AgOpenGPS.Controls
+{
+    /// <summary>The terminal's part of the window: a bar with the implements and the buttons, and the screen under it.</summary>
+    public sealed class TerminalPanel : Panel
+    {
+        private const int BarHeight = 54;
+        private readonly CTerminal terminal;
+        private readonly TerminalPainter painter;
+        private readonly FlowLayoutPanel implements;
+
+        public TerminalPanel(CTerminal terminal, TerminalPainter painter)
+        {
+            this.terminal = terminal;
+            this.painter = painter;
+            BackColor = Color.FromArgb(45, 45, 48);
+
+            View = new TerminalView(painter) { Dock = DockStyle.Fill };
+            View.Key += (isButton, id, state) => terminal.Engine?.Press(isButton, id, state);
+            View.Field += id => terminal.Engine?.Select(id);
+
+            var bar = new Panel { Dock = DockStyle.Top, Height = BarHeight };
+            implements = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = Color.Transparent };
+            var buttons = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false };
+            buttons.Controls.Add(MakeButton("Joysticks", 104, terminal.ShowJoysticks));
+            buttons.Controls.Add(MakeButton("Taille", 70, NextSize));
+            buttons.Controls.Add(MakeButton("Réglages", 96, () => { using (var form = new FormTerminalSettings(terminal)) form.ShowDialog(FindForm()); }));
+            buttons.Controls.Add(MakeButton("✕", 48, () => terminal.Show(false)));
+            bar.Controls.Add(implements);
+            bar.Controls.Add(buttons);
+            Controls.Add(View);
+            Controls.Add(bar);
+        }
+
+        public TerminalView View { get; }
+
+        private static Button MakeButton(string text, int width, Action click)
+        {
+            var b = new Button
+            {
+                Text = text, Size = new Size(width, 46), FlatStyle = FlatStyle.Flat, BackColor = Color.Gainsboro, ForeColor = Color.Black,
+                Font = new Font("Tahoma", 11F), Margin = new Padding(2, 4, 2, 4), TabStop = false,
+            };
+            b.Click += (s, e) => click();
+            return b;
+        }
+
+        //how much of the window it takes at most
+        private static readonly int[] Shares = { 35, 45, 60 };
+
+        private void NextSize()
+        {
+            int i = Array.IndexOf(Shares, Properties.Settings.Default.setTerminal_share);
+            Properties.Settings.Default.setTerminal_share = Shares[(i + 1) % Shares.Length];
+            Properties.Settings.Default.Save();
+            (FindForm() as FormGPS)?.LayoutTerminal();
+        }
+
+        /// <summary>As wide as its screen needs at this height, within its share of the window.</summary>
+        public static int WidthFor(int window, int height)
+        {
+            int most = window * Properties.Settings.Default.setTerminal_share / 100;
+            int needed = (height - BarHeight) * (Properties.Settings.Default.setTerminal_share > 50 ? 4 : 3) / (Properties.Settings.Default.setTerminal_share > 50 ? 3 : 4);
+            return Math.Max(Math.Min(360, most), Math.Min(most, needed));
+        }
+
+        /// <summary>One button for each, with its own picture, when there are several to choose from.</summary>
+        public void ShowImplements(List<JToken> list, string active)
+        {
+            foreach (Control c in implements.Controls.Cast<Control>().ToList()) c.Dispose();
+            if (list.Count < 2) return;
+            foreach (JToken w in list)
+            {
+                ulong name = AuxMemory.Name(w["name"]);
+                bool isActive = (string)w["name"] == active;
+                var b = new Button { Size = new Size(50, 46), FlatStyle = FlatStyle.Flat, Margin = new Padding(2, 4, 2, 4), BackColor = isActive ? Color.DarkOrange : Color.DimGray, TabStop = false };
+                b.FlatAppearance.BorderSize = 0;
+                if (w["items"] != null) b.Paint += (s, e) => painter.Paint(e.Graphics, new RectangleF(4, 4, b.Width - 8, b.Height - 8), (float)w["w"], (float)w["h"], (string)w["bg"], w["items"]);
+                else b.Text = (string)w["address"];
+                b.Click += (s, e) => terminal.Engine?.Activate(name);
+                implements.Controls.Add(b);
+            }
+        }
+    }
+}

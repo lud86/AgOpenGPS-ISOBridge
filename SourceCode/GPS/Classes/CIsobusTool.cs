@@ -100,6 +100,9 @@ namespace AgOpenGPS
             return new vec2(mf.toolPos.easting + cos * right + sin * forward, mf.toolPos.northing - sin * right + cos * forward);
         }
 
+        /// <summary>The middle of the ground it works: of a spreader's pattern, else the tool itself.</summary>
+        public vec2 WorkingPoint => IsShifted ? ToolPoint(mf.tool.offset, (ahead.Max() + ahead.Min()) / 2) : new vec2(mf.toolPos.easting, mf.toolPos.northing);
+
         /// <summary>After the sections' points and speeds were worked out for the tool's line.</summary>
         public void ShiftSectionPoints()
         {

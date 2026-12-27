@@ -39,7 +39,8 @@ namespace AgLibrary.Isobus
         public LiveGeometry(Func<long> now = null) { _now = now ?? (() => DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond); }
 
         /// <summary>Nothing changed for a moment: an implement says its sections one by one, 0.2 s for sixteen.</summary>
-        public bool Quiet { get { lock (_lock) return _now() - _changed > 300; } }
+        public bool Quiet => QuietFor(300);
+        public bool QuietFor(int ms) { lock (_lock) return _now() - _changed > ms; }
 
         /// <summary>A frame that came from the bus. True when it says something new.</summary>
         public bool Heard(uint id, byte[] data, int at = 0)

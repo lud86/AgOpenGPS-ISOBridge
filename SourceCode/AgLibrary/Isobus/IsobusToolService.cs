@@ -43,7 +43,8 @@ namespace AgLibrary.Isobus
     public sealed class IsobusToolService
     {
         public const string FileName = "isobus-tools.txt";
-        private const long Never = long.MinValue / 2, AliveMs = 1500, SettleMs = 2000, GoneMs = 5000, WidthMs = 8000;
+        private const long Never = long.MinValue / 2, AliveMs = 1500, SettleMs = 2000, GoneMs = 5000, WidthMs = 8000,
+            SayingMs = 20000; // an implement that never stops changing its places is taken as it is
         private static readonly Regex WidthSaid = new Regex(@"Implement: .*\((\d{1,3}) sections, (\d{1,3}\.\d+) m\)");
 
         private sealed class Known { public string Name, Profile, Stamp; }
@@ -146,7 +147,9 @@ namespace AgLibrary.Isobus
                 if (_found != null)
                 {
                     var live = Said(_found.Pool);
-                    if (live != null) _found = live;
+                    // Still saying its sections: a tool made now would have some of them in the wrong place.
+                    if (!Live.QuietFor(1200) && now - _since < SayingMs) _found = null;
+                    else if (live != null) _found = live;
                     // Its description has no width: wait for the one the task controller says, a moment later.
                     else if (NoWidth(_found))
                     {

@@ -336,7 +336,7 @@ namespace AgLibrary.Tests.Isobus
             {
                 bridge.Bind(new IPEndPoint(IPAddress.Loopback, 0));
                 uint id = 0; byte[] data = null;
-                var listener = new IsoBridgeListener(IPAddress.Loopback, (i, b, at) => { id = i; data = b.Skip(at).Take(8).ToArray(); said.Set(); }, ((IPEndPoint)bridge.LocalEndPoint).Port);
+                var listener = new IsoBridgeClient(IPAddress.Loopback, "Test", (i, b, at, length) => { id = i; data = b.Skip(at).Take(8).ToArray(); said.Set(); }, ((IPEndPoint)bridge.LocalEndPoint).Port);
                 var got = new byte[100];
                 EndPoint client = new IPEndPoint(IPAddress.Any, 0);
                 int n = bridge.ReceiveFrom(got, ref client);
