@@ -23,6 +23,10 @@ namespace AgOpenGPS
         private readonly FormGPS mf;
         private bool isEdgesApplied;
         private double[] ahead;
+        //a spreader's own lines: it opens a section on one and closes it on the other; null: both on the line in "ahead"
+        private double[] onLine;
+        private readonly bool[] isEntered = new bool[64];
+        private bool isPatternChangeSaid;
         private int ticks;
         private FormIsobusTool form;
 
@@ -50,7 +54,7 @@ namespace AgOpenGPS
             {
                 Log.EventWriter("ISOBUS tool: " + ex.Message);
             }
-            SetAhead(Service.Ahead);
+            SetLines();
         }
 
         public void ShowForm()
@@ -67,30 +71,156 @@ namespace AgOpenGPS
         public bool IsShifted => ahead != null && ahead.Length == mf.tool.numOfSections && mf.tool.isSectionsNotZones;
 
         /// <summary>How far a section works ahead of the tool, m; behind is negative.</summary>
-        public double AheadOf(int section) => IsShifted ? ahead[section] : 0;
+        public double AheadOf(int section) => !IsShifted ? 0 : HasLines && !mf.section[section].isMappingOn ? onLine[section] : ahead[section];
+
+        /// <summary>The sections open on one line and close on another.</summary>
+        public bool HasLines => IsShifted && onLine != null;
+
+        //the line that decides now: the closing line once it is on the ground to work, the opening line until then
+        private double DecidingLine(int section) => HasLines && !IsClosingNext(section) ? onLine[section] : ahead[section];
+
+        public double OpeningLine(int section) => onLine[section];
+        public double ClosingLine(int section) => ahead[section];
+
+        /// <summary>The section works, and its closing line decides.</summary>
+        public bool IsClosingNext(int section) => HasLines && mf.section[section].isMappingOn && isEntered[section];
+
+        /// <summary>The section's ends where it is decided whether it works.</summary>
+        public vec2 DecidingLeft(int section) => HasLines ? ToolPoint(mf.section[section].positionLeft, DecidingLine(section)) : mf.section[section].leftPoint;
+        public vec2 DecidingRight(int section) => HasLines ? ToolPoint(mf.section[section].positionRight, DecidingLine(section)) : mf.section[section].rightPoint;
 
         /// <summary>The section furthest behind, m ahead of the tool.</summary>
         public double Furthest { get; private set; }
 
-        //rows of the back buffer, 10 cm each: from the section furthest behind
-        public int ToolRow => IsShifted ? (int)Math.Round(-Furthest * 10) : 0;
+        /// <summary>The rows of the back buffer are 10 cm of ground each, or this many times more when the lines and the look
+        /// ahead don't fit in its 30 m.</summary>
+        public double Stretch
+        {
+            get
+            {
+                if (!HasLines) return 1;
+                double lookAhead = Math.Max(mf.tool.lookAheadDistanceOnPixelsLeft, mf.tool.lookAheadDistanceOnPixelsRight);
+                lookAhead = Math.Max(lookAhead, Math.Max(mf.tool.lookAheadDistanceOffPixelsLeft, mf.tool.lookAheadDistanceOffPixelsRight));
+                return Math.Max(1, (Math.Max(nearest - Furthest, -Furthest) * 10 + lookAhead) / 280);
+            }
+        }
 
-        public int RowOfNearest { get; private set; }
+        private double nearest;
+
+        //rows of the back buffer: from the section furthest behind
+        public int ToolRow => IsShifted ? (int)Math.Round(-Furthest * 10 / Stretch) : 0;
+
+        public int RowOfNearest => IsShifted ? (int)Math.Ceiling((nearest - Furthest) * 10 / Stretch) : 0;
 
         /// <summary>The row of the back buffer to look at for a section, that many pixels ahead of where it works.</summary>
         public int ScanRow(int section, double pixelsAhead, double height)
         {
             if (!IsShifted) return (int)pixelsAhead;
-            //rounded away from the ground it has just painted itself, or that would switch it off
-            int line = (int)Math.Ceiling((ahead[section] - Furthest) * 10 - 0.001);
-            return Math.Max(0, Math.Min((int)pixelsAhead + line, (int)height - 1));
+            return RowOf(DecidingLine(section), pixelsAhead, height);
         }
 
-        private void SetAhead(double[] value)
+        private int RowOf(double line, double pixelsAhead, double height)
         {
-            ahead = value;
-            Furthest = IsShifted ? ahead.Min() : 0;
-            RowOfNearest = IsShifted ? (int)Math.Ceiling((ahead.Max() - Furthest) * 10) : 0;
+            //rounded away from the ground it has just painted itself, or that would switch it off
+            double stretch = Stretch;
+            int row = (int)Math.Ceiling((line - Furthest) * 10 / stretch - 0.001);
+            return Math.Max(0, Math.Min((int)(pixelsAhead / stretch) + row, (int)height - 1));
+        }
+
+        /// <summary>The section should work, by the ground on its two lines. It opens when its opening line comes on ground to
+        /// work; from there on its closing line decides, as soon as that has come on ground to work as well.</summary>
+        public bool IsRequired(int j, byte[] pixels, double height)
+        {
+            if (!mf.section[j].isMappingOn)
+            {
+                isEntered[j] = false;
+                if (!IsFree(j, onLine[j], true, pixels, height)) return false;
+                //a strip shorter than the distance between the lines: it would close at once
+                return onLine[j] > ahead[j] || (IsFree(j, ahead[j], false, pixels, height) && IsInside(j, true));
+            }
+            bool free = IsFree(j, ahead[j], false, pixels, height);
+            if (free && IsInside(j, false)) isEntered[j] = true;
+            return isEntered[j] ? free : IsFree(j, onLine[j], true, pixels, height);
+        }
+
+        //not painted yet, on that line and the look ahead
+        private bool IsFree(int j, double line, bool isOpening, byte[] pixels, double height)
+        {
+            CTool tool = mf.tool;
+            double left = isOpening ? tool.lookAheadDistanceOnPixelsLeft : tool.lookAheadDistanceOffPixelsLeft;
+            double right = isOpening ? tool.lookAheadDistanceOnPixelsRight : tool.lookAheadDistanceOffPixelsRight;
+            int start = mf.section[j].rpSectionPosition - mf.section[0].rpSectionPosition;
+            int end = Math.Min(start + mf.section[j].rpSectionWidth - 1, tool.rpWidth - 1);
+            int free = 0, total = 1;
+            for (int pos = start; pos <= end; pos++)
+            {
+                total++;
+                if (pixels[RowOf(line, left + (right - left) * pos / tool.rpWidth, height) * tool.rpWidth + pos] == 0) free++;
+            }
+            return free * 100 / total > 100 - tool.minCoverage;
+        }
+
+        //the closing line is in the field, and out of the headland when that is left out
+        private bool IsInside(int j, bool isLookingAhead)
+        {
+            if (mf.bnd.bndList.Count == 0) return true;
+            double line = ahead[j] + (isLookingAhead ? Math.Max(mf.tool.lookAheadDistanceOffPixelsLeft, mf.tool.lookAheadDistanceOffPixelsRight) * 0.1 : 0);
+            vec2 left = ToolPoint(mf.section[j].positionLeft, line), right = ToolPoint(mf.section[j].positionRight, line);
+            bool isLeft = mf.bnd.IsPointInsideFenceArea(left), isRight = mf.bnd.IsPointInsideFenceArea(right);
+            if (mf.tool.isSectionOffWhenOut ? !isLeft || !isRight : !isLeft && !isRight) return false;
+            if (!mf.bnd.isHeadlandOn || !mf.bnd.isSectionControlledByHeadland || mf.bnd.bndList[0].hdLine.Count == 0) return true;
+            return mf.bnd.IsPointInsideHeadArea(left) || mf.bnd.IsPointInsideHeadArea(right);
+        }
+
+        /// <summary>The operator copied the spreader's lines, and it still has the pattern they were copied for.</summary>
+        public bool IsLinesUsed => ToolSettings.Default.setTool_isIsobusLinesOn && IsLinesPattern
+            && (ToolSettings.Default.setTool_isobusOnLine != 0 || ToolSettings.Default.setTool_isobusOffLine != 0);
+        public bool IsLinesPattern => Service?.Behind != null && Service.InUse
+            && Math.Abs(Service.Behind.Max() - ToolSettings.Default.setTool_isobusLinesPattern) < 0.05;
+
+        /// <summary>The operator's entry, m behind the lower links as the spreader shows them.</summary>
+        public void SaveLines(bool isOn, double on, double off)
+        {
+            ToolSettings.Default.setTool_isIsobusLinesOn = isOn;
+            ToolSettings.Default.setTool_isobusOnLine = on;
+            ToolSettings.Default.setTool_isobusOffLine = off;
+            if (Service?.Behind != null) ToolSettings.Default.setTool_isobusLinesPattern = Math.Round(Service.Behind.Max(), 3);
+            ToolSettings.Default.Save();
+            isPatternChangeSaid = false;
+            SetLines();
+        }
+
+        private void SetLines()
+        {
+            ahead = Service.Ahead;
+            onLine = null;
+            double on, off;
+            if (IsLinesUsed)
+            {
+                on = ToolSettings.Default.setTool_isobusOnLine;
+                off = ToolSettings.Default.setTool_isobusOffLine;
+            }
+            else
+            {
+                on = Service.Lines?.On ?? 0;
+                off = Service.Lines?.Off ?? 0;
+            }
+            if (IsLinesUsed || Service.Lines != null)
+            {
+                //the lines are for the middle of the pattern; its curve stays
+                double[] behind = Service.Behind;
+                double middle = behind.Max();
+                ahead = behind.Select(b => Service.ToolBehind - off + middle - b).ToArray();
+                onLine = behind.Select(b => Service.ToolBehind - on + middle - b).ToArray();
+            }
+            if (ToolSettings.Default.setTool_isIsobusLinesOn && !IsLinesPattern && Service.Live.Quiet && Service.InUse && Service.Behind != null && !isPatternChangeSaid)
+            {
+                isPatternChangeSaid = true;
+                mf.TimedMessageBox(8000, "Outil ISOBUS", "L'engrais ou ses réglages ont changé dans l'épandeur.\r\nRecopie les lignes verte et rouge (fenêtre Outil ISOBUS).");
+            }
+            if (!IsShifted) { onLine = null; Furthest = 0; return; }
+            Furthest = HasLines ? Math.Min(ahead.Min(), onLine.Min()) : ahead.Min();
+            nearest = HasLines ? Math.Max(ahead.Max(), onLine.Max()) : ahead.Max();
         }
 
         /// <summary>A point by the tool: m to the right of the tractor's line, m ahead of the tool.</summary>
@@ -106,8 +236,10 @@ namespace AgOpenGPS
             if (!IsShifted) return;
             for (int j = 0; j < mf.tool.numOfSections; j++)
             {
-                mf.section[j].leftPoint = ToolPoint(mf.section[j].positionLeft, ahead[j]);
-                mf.section[j].rightPoint = ToolPoint(mf.section[j].positionRight, ahead[j]);
+                //painted up to the closing line, from the line furthest behind
+                double line = HasLines && !mf.section[j].isMappingOn ? Math.Min(ahead[j], onLine[j]) : ahead[j];
+                mf.section[j].leftPoint = ToolPoint(mf.section[j].positionLeft, line);
+                mf.section[j].rightPoint = ToolPoint(mf.section[j].positionRight, line);
             }
         }
 

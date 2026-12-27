@@ -360,6 +360,24 @@ namespace AgOpenGPS
                 }
             }
 
+            //where a spreader opens (green) and closes (red)
+            if (mf.isobusTool.HasLines)
+            {
+                GL.LineWidth(2);
+                GL.Begin(PrimitiveType.Lines);
+                for (int j = 0; j < numOfSections; j++)
+                {
+                    double left = mf.section[j].positionLeft, right = mf.section[j].positionRight;
+                    GL.Color3(0.2f, 0.9f, 0.2f);
+                    GL.Vertex3(left, trailingTool + mf.isobusTool.OpeningLine(j), 0);
+                    GL.Vertex3(right, trailingTool + mf.isobusTool.OpeningLine(j), 0);
+                    GL.Color3(0.95f, 0.2f, 0.2f);
+                    GL.Vertex3(left, trailingTool + mf.isobusTool.ClosingLine(j), 0);
+                    GL.Vertex3(right, trailingTool + mf.isobusTool.ClosingLine(j), 0);
+                }
+                GL.End();
+            }
+
             //zones
             if (!isSectionsNotZones && zones > 0 && mf.camera.camSetDistance > -150)
             {

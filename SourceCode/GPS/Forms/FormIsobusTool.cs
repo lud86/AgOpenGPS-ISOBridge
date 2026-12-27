@@ -3,6 +3,7 @@ using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
 using AgLibrary.Isobus;
+using AgOpenGPS.Controls;
 
 namespace AgOpenGPS.Forms
 {
@@ -13,6 +14,9 @@ namespace AgOpenGPS.Forms
         private readonly FormGPS mf;
         private readonly Label lblName, lblState, lblWarning;
         private readonly Button btnUse, btnUpdate;
+        private readonly CheckBox cboxLines;
+        private readonly NudlessNumericUpDown nudOn, nudOff;
+        private bool isFilling;
 
         public FormIsobusTool(FormGPS formGPS)
         {
@@ -22,19 +26,29 @@ namespace AgOpenGPS.Forms
             StartPosition = FormStartPosition.CenterParent;
             ShowInTaskbar = false;
             BackColor = Color.White;
-            ClientSize = new Size(520, 400);
+            ClientSize = new Size(520, 536);
             Font = new Font("Tahoma", 13F);
 
             lblName = new Label { Location = new Point(16, 12), Size = new Size(488, 32), Font = new Font("Tahoma", 16F, FontStyle.Bold) };
             lblState = new Label { Location = new Point(16, 50), Size = new Size(488, 180) };
-            lblWarning = new Label { Location = new Point(16, 232), Size = new Size(488, 90), ForeColor = Color.OrangeRed };
+            lblWarning = new Label { Location = new Point(16, 366), Size = new Size(488, 94), ForeColor = Color.OrangeRed };
             btnUse = MakeButton("Utiliser cet outil", 16);
             btnUpdate = MakeButton("Mettre à jour", 184);
             Button btnClose = MakeButton("Fermer", 352);
             btnUse.Click += (s, e) => { mf.isobusTool.Service.Use(); ShowState(); };
             btnUpdate.Click += (s, e) => { mf.isobusTool.Service.Update(); ShowState(); };
             btnClose.Click += (s, e) => Close();
-            Controls.AddRange(new Control[] { lblName, lblState, lblWarning, btnUse, btnUpdate, btnClose });
+
+            //read from the spreader; copied by hand from its page when it doesn't say them
+            cboxLines = new CheckBox { Text = "Lignes saisies à la main (m derrière les rotules)", Location = new Point(16, 236), Size = new Size(488, 34) };
+            var lblOn = new Label { Text = "Verte : ouverture", ForeColor = Color.Green, Location = new Point(16, 282), Size = new Size(200, 30) };
+            var lblOff = new Label { Text = "Rouge : fermeture", ForeColor = Color.Red, Location = new Point(264, 282), Size = new Size(200, 30) };
+            nudOn = MakeEntry(16);
+            nudOff = MakeEntry(264);
+            cboxLines.CheckedChanged += (s, e) => SaveLines();
+            nudOn.Click += (s, e) => { if (nudOn.ShowKeypad(this)) SaveLines(); };
+            nudOff.Click += (s, e) => { if (nudOff.ShowKeypad(this)) SaveLines(); };
+            Controls.AddRange(new Control[] { lblName, lblState, lblWarning, btnUse, btnUpdate, btnClose, cboxLines, lblOn, lblOff, nudOn, nudOff });
 
             var timer = new Timer { Interval = 500, Enabled = true };
             timer.Tick += (s, e) => ShowState();
@@ -44,11 +58,41 @@ namespace AgOpenGPS.Forms
 
         private static Button MakeButton(string text, int left)
         {
-            return new Button { Text = text, Location = new Point(left, 330), Size = new Size(152, 58), FlatStyle = FlatStyle.Flat, BackColor = Color.Gainsboro };
+            return new Button { Text = text, Location = new Point(left, 466), Size = new Size(152, 58), FlatStyle = FlatStyle.Flat, BackColor = Color.Gainsboro };
+        }
+
+        private static NudlessNumericUpDown MakeEntry(int left)
+        {
+            return new NudlessNumericUpDown
+            {
+                Location = new Point(left, 314), Size = new Size(140, 40), Font = new Font("Tahoma", 20F, FontStyle.Bold), DecimalPlaces = 1,
+                Minimum = -20, Maximum = 60, InterceptArrowKeys = false, ReadOnly = true, BackColor = Color.AliceBlue, TextAlign = HorizontalAlignment.Center
+            };
+        }
+
+        private void SaveLines()
+        {
+            if (isFilling) return;
+            mf.isobusTool.SaveLines(cboxLines.Checked, (double)nudOn.Value, (double)nudOff.Value);
+            ShowState();
+        }
+
+        private void ShowLines()
+        {
+            isFilling = true;
+            Properties.ToolSettings saved = Properties.ToolSettings.Default;
+            cboxLines.Checked = saved.setTool_isIsobusLinesOn;
+            LiveGeometry.Lines? read = mf.isobusTool.Service.Lines;
+            nudOn.Value = (decimal)(!cboxLines.Checked && read != null ? read.Value.On : saved.setTool_isobusOnLine);
+            nudOff.Value = (decimal)(!cboxLines.Checked && read != null ? read.Value.Off : saved.setTool_isobusOffLine);
+            isFilling = false;
         }
 
         private void ShowState()
         {
+            ShowLines();
+            cboxLines.Enabled = mf.isobusTool.Service.InUse && mf.isobusTool.Service.Behind != null;
+            nudOn.Enabled = nudOff.Enabled = cboxLines.Enabled && cboxLines.Checked;
             IsobusToolService service = mf.isobusTool.Service;
             string link = service.Link;
             bool found = link == "found";
@@ -83,6 +127,9 @@ namespace AgOpenGPS.Forms
             lblState.Text = text;
 
             string warning = "";
+            if (cboxLines.Checked && !mf.isobusTool.IsLinesUsed) warning += "L'engrais a changé : recopie les lignes verte et rouge. En attendant, elles ne servent pas.\r\n";
+            else if (service.InUse && service.Behind != null && !mf.isobusTool.HasLines)
+                warning += "Points d'activation et d'arrêt pas encore reçus : ouvre la page de l'engrais dans l'épandeur.\r\n";
             if (service.Changed) warning += "La largeur de l'outil a changé : appuie sur « Mettre à jour ».\r\n";
             if (service.InUse && !mf.tool.isToolTrailing && Math.Abs(mf.tool.hitchLength) > CIsobusTool.LongestAxleToHitch)
                 warning += "Essieu - attelage trop long : mets la distance de l'essieu arrière aux rotules. La nappe s'ajoute derrière.\r\n";

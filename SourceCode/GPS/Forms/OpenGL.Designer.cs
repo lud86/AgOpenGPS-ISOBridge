@@ -800,6 +800,15 @@ namespace AgOpenGPS
             oglBack.MakeCurrent();
 
             GL.Clear(ClearBufferMask.DepthBufferBit | ClearBufferMask.ColorBufferBit);
+
+            //a spreader's two lines can be further apart than the 30 m the buffer shows
+            double stretch = isobusTool.Stretch;
+            GL.MatrixMode(MatrixMode.Projection);
+            Matrix4 backView = Matrix4.CreatePerspectiveFieldOfView(0.06f, 1.6666666666f, 50.0f, 520.0f);
+            GL.LoadMatrix(ref backView);
+            GL.Scale(1, 1 / stretch, 1);
+            GL.MatrixMode(MatrixMode.Modelview);
+
             GL.LoadIdentity();					// Reset The View
 
             //back the camera up
@@ -811,8 +820,8 @@ namespace AgOpenGPS
             //the bottom row of the buffer: the tool, or the section that works furthest behind it (a spreader's curved pattern)
             vec2 scanPos = isobusTool.ToolPoint(0, isobusTool.Furthest);
 
-            GL.Translate(-scanPos.easting - Math.Sin(toolPos.heading) * 15,
-                -scanPos.northing - Math.Cos(toolPos.heading) * 15,
+            GL.Translate(-scanPos.easting - Math.Sin(toolPos.heading) * 15 * stretch,
+                -scanPos.northing - Math.Cos(toolPos.heading) * 15 * stretch,
                 0);
 
             #region Draw to Back Buffer
@@ -823,10 +832,10 @@ namespace AgOpenGPS
             //to draw or not the triangle patch
             bool isDraw;
 
-            double pivEplus = scanPos.easting + 50;
-            double pivEminus = scanPos.easting - 50;
-            double pivNplus = scanPos.northing + 50;
-            double pivNminus = scanPos.northing - 50;
+            double pivEplus = scanPos.easting + 50 * stretch;
+            double pivEminus = scanPos.easting - 50 * stretch;
+            double pivNplus = scanPos.northing + 50 * stretch;
+            double pivNminus = scanPos.northing - 50 * stretch;
 
             //draw patches j= # of sections
             for (int j = 0; j < triStrip.Count; j++)
@@ -956,8 +965,8 @@ namespace AgOpenGPS
                 for (int j = 0; j < tool.numOfSections; j++)
                 {
                     //only one first left point, the rest are all rights moved over to left
-                    isLeftIn = j == 0 || isobusTool.IsShifted ? bnd.IsPointInsideFenceArea(section[j].leftPoint) : isRightIn;
-                    isRightIn = bnd.IsPointInsideFenceArea(section[j].rightPoint);
+                    isLeftIn = j == 0 || isobusTool.IsShifted ? bnd.IsPointInsideFenceArea(isobusTool.DecidingLeft(j)) : isRightIn;
+                    isRightIn = bnd.IsPointInsideFenceArea(isobusTool.DecidingRight(j));
 
                     if (!tool.isSectionOffWhenOut)
                     {
@@ -1004,7 +1013,7 @@ namespace AgOpenGPS
 
             //rows from the bottom of the buffer to the tool, and to the section least far behind
             int toolRow = isobusTool.ToolRow;
-            if (isobusTool.IsShifted) rpHeight = Math.Max(rpOnHeight + isobusTool.RowOfNearest, toolRow) + 2;
+            if (isobusTool.IsShifted) rpHeight = Math.Max(Math.Max(rpOnHeight, isobusTool.HasLines ? Math.Max(tool.lookAheadDistanceOffPixelsLeft, tool.lookAheadDistanceOffPixelsRight) : 0) / stretch + isobusTool.RowOfNearest, toolRow) + 2;
 
             if (rpHeight > 290) rpHeight = 290;
             if (rpHeight < 8) rpHeight = 8;
@@ -1145,6 +1154,7 @@ namespace AgOpenGPS
 
                 //determine if meeting minimum coverage
                 section[j].isSectionRequiredOn = ((tagged * 100) / totalPixel > (100 - tool.minCoverage));
+                if (isobusTool.HasLines) section[j].isSectionRequiredOn = isobusTool.IsRequired(j, grnPixels, rpHeight);
 
                 //logic if in or out of boundaries or headland
                 if (bnd.bndList.Count > 0)

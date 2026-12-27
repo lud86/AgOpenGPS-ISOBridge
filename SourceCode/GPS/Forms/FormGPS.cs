@@ -1055,6 +1055,7 @@ namespace AgOpenGPS
         private void FormGPS_ResizeEnd(object sender, EventArgs e)
         {
             PanelsAndOGLSize();
+            Invalidate(true);
             if (isGPSPositionInitialized) SetZoom();
 
             Form f = Application.OpenForms["FormGPSData"];
