@@ -79,6 +79,12 @@ namespace AgOpenGPS
         //the line that decides now: the closing line once it is on the ground to work, the opening line until then
         private double DecidingLine(int section) => HasLines && !IsClosingNext(section) ? onLine[section] : ahead[section];
 
+        /// <summary>s of look ahead. A spreader says the time it takes itself; the longer of its two times holds the distance
+        /// between its lines as well, which counts already.</summary>
+        public double LookAheadOn => SpreaderTime ?? mf.tool.lookAheadOnSetting;
+        public double LookAheadOff => SpreaderTime ?? mf.tool.lookAheadOffSetting;
+        public double? SpreaderTime => HasLines && Service.Delays != null ? Math.Min(Service.Delays.Value.On, Service.Delays.Value.Off) : (double?)null;
+
         public double OpeningLine(int section) => onLine[section];
         public double ClosingLine(int section) => ahead[section];
 
