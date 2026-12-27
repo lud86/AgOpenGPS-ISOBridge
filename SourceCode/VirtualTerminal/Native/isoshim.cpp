@@ -398,8 +398,34 @@ public:
 		return true;
 	}
 
+	// The terminal's own acknowledge key (ISO 11783-6: key code 0, no object), for the alarm on the
+	// screen. Alarms may have no key of their own. The end of the press goes to the alarm it was
+	// pressed for, though the implement has left it meanwhile.
+	bool acknowledge(std::int32_t state) {
+		const auto ws = activeWorkingSet;
+		if (state == ISOSHIM_PRESSED) {
+			const auto object = workingSetObject(ws);
+			const auto mask = object ? find(ws, object->get_active_mask()) : nullptr;
+			if (!mask || mask->get_object_type() != isobus::VirtualTerminalObjectType::AlarmMask) return false;
+			ackMask_ = object->get_active_mask();
+			ackClient_ = ws->get_control_function();
+		}
+		if (!ackClient_) return false;
+		if (state == ISOSHIM_HELD) {
+			const auto object = workingSetObject(ws);
+			if (!object || ws->get_control_function() != ackClient_ || object->get_active_mask() != ackMask_) return false;
+		}
+		const auto client = ackClient_;
+		const auto mask = ackMask_;
+		const auto activation = static_cast<KeyActivationCode>(state);
+		post([=] { return send_soft_key_activation_message(activation, isobus::NULL_OBJECT_ID, mask, 0, client); });
+		if (state == ISOSHIM_RELEASED || state == ISOSHIM_ABORTED) ackClient_.reset();
+		return true;
+	}
+
 	// Soft keys and buttons: the activation message to the implement and the key's macros.
 	bool key(std::uint16_t id, std::int32_t state, bool button) {
+		if (id == isobus::NULL_OBJECT_ID && !button) return acknowledge(state);
 		const auto ws = activeWorkingSet;
 		const auto object = workingSetObject(ws) ? find(ws, id) : nullptr;
 		if (!object) return false;
@@ -1015,6 +1041,8 @@ private:
 	isoshim::Renderer renderer_;
 	std::deque<std::pair<std::uint32_t, std::function<bool()>>> outbox_;
 	std::string lastAlarms_;
+	std::shared_ptr<isobus::ControlFunction> ackClient_;
+	std::uint16_t ackMask_ = isobus::NULL_OBJECT_ID;
 	std::shared_ptr<WorkingSet> openWs_;
 	std::uint16_t openId_ = isobus::NULL_OBJECT_ID;
 	isobus::EventCallbackHandle repaintHandle_, maskHandle_, keyMaskHandle_, focusHandle_;

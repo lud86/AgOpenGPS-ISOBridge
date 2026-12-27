@@ -19,7 +19,8 @@ namespace AgOpenGPS.Controls
         private string note = "";
         private Bitmap picture;
         private int page;
-        private RectangleF maskPlace, pagerPlace;
+        private RectangleF maskPlace, pagerPlace, ackPlace;
+        private const ushort AckKey = 0xFFFF; //the terminal's own: an alarm need not have a key to acknowledge it
         private readonly RectangleF[] keyPlaces = new RectangleF[KeysShown];
 
         //the press under way
@@ -86,6 +87,14 @@ namespace AgOpenGPS.Controls
             }
             pagerPlace = Pages == 1 ? RectangleF.Empty : isSide ? new RectangleF(left + mw, top + 6 * down, mw / 3, pager * down)
                 : new RectangleF(left + 6 * across, top + mh, pager * across, mh / 3);
+
+            //on the last free places: up to three under the mask, two beside it
+            ackPlace = RectangleF.Empty;
+            if ((string)screen["kind"] != "alarm") return;
+            int last = KeysShown - 1;
+            while (last > 0 && KeyAt(last) != null) last--;
+            ackPlace = keyPlaces[last];
+            for (int i = last - 1; i >= Math.Max(last - (isSide ? 1 : 2), last / 6 * 6) && KeyAt(i) == null; i--) ackPlace = RectangleF.Union(ackPlace, keyPlaces[i]);
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -119,6 +128,13 @@ namespace AgOpenGPS.Controls
                 if (key != null) painter.Paint(g, keyPlaces[i], (float)keys["w"], (float)keys["h"], (string)key["bg"], key["items"]);
                 else using (var b = new SolidBrush(Keys == null ? Color.FromArgb(70, 70, 74) : TerminalPainter.ColorOf((string)keys["bg"], Color.Gray))) g.FillRectangle(b, keyPlaces[i]);
             }
+            if (!ackPlace.IsEmpty)
+            {
+                g.FillRectangle(Brushes.ForestGreen, ackPlace);
+                using (var font = new Font("Tahoma", 20F, FontStyle.Bold))
+                using (var format = new StringFormat { Alignment = StringAlignment.Center, LineAlignment = StringAlignment.Center, FormatFlags = StringFormatFlags.NoWrap })
+                    g.DrawString("ACK", font, Brushes.White, ackPlace, format);
+            }
             if (Pages > 1)
             {
                 g.FillRectangle(Brushes.Gainsboro, pagerPlace);
@@ -140,6 +156,7 @@ namespace AgOpenGPS.Controls
             base.OnMouseDown(e);
             if (e.Button != MouseButtons.Left || screen == null || isDown) return;
             if (pagerPlace.Contains(e.Location)) { page = (page + 1) % Pages; Redraw(); return; }
+            if (ackPlace.Contains(e.Location)) { Begin(false, AckKey, ackPlace); return; }
             for (int i = 0; i < KeysShown; i++)
             {
                 if (keyPlaces[i].Contains(e.Location) && KeyAt(i) != null) { Begin(false, (ushort)KeyAt(i)["o"], keyPlaces[i]); return; }

@@ -131,6 +131,7 @@ enum isoshim_key_state {
 	ISOSHIM_HELD = 2,    // still pressed: repeat about every 200 ms while held (the C# stack does this; a C host does it itself)
 	ISOSHIM_ABORTED = 3, // the press ended without a release (the finger slid off, the link went)
 };
+// Soft key 0xFFFF: the terminal's own acknowledge key (ACK), while an alarm is on the screen.
 // 1: sent (or queued to send at the next step).
 ISOSHIM_API int32_t isoshim_soft_key(int32_t terminal, uint16_t objectId, int32_t state);
 ISOSHIM_API int32_t isoshim_button(int32_t terminal, uint16_t objectId, int32_t state);
