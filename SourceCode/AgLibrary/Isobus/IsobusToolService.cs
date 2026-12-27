@@ -42,7 +42,7 @@ namespace AgLibrary.Isobus
     /// </summary>
     public sealed class IsobusToolService
     {
-        public const string FileName = "isobus-tools.txt";
+        public const string FileName = "isobus-tools.txt", LinesFileName = "isobus-lines.txt";
         private const long Never = long.MinValue / 2, AliveMs = 1500, SettleMs = 2000, GoneMs = 5000, WidthMs = 8000,
             SayingMs = 20000; // an implement that never stops changing its places is taken as it is
         private static readonly Regex WidthSaid = new Regex(@"Implement: .*\((\d{1,3}) sections, (\d{1,3}\.\d+) m\)");
@@ -52,7 +52,8 @@ namespace AgLibrary.Isobus
         private sealed class FileRead { public DateTime Written; public Found Found; }
 
         private readonly IToolHost _host;
-        private readonly string _tcFolder, _file;
+        private readonly string _tcFolder, _file, _linesFile;
+        private readonly Dictionary<string, string> _lines = new Dictionary<string, string>();
         private readonly Func<long> _now;
         private readonly Dictionary<string, FileRead> _read = new Dictionary<string, FileRead>();
         private readonly List<Known> _known;
@@ -72,6 +73,8 @@ namespace AgLibrary.Isobus
             _file = Path.Combine(dataFolder, FileName);
             Live = new LiveGeometry(_now);
             _known = ReadKnown();
+            _linesFile = Path.Combine(dataFolder, LinesFileName);
+            ReadLines();
         }
 
         public LiveGeometry Live { get; }
@@ -93,11 +96,16 @@ namespace AgLibrary.Isobus
         public double[] Behind { get; private set; }
         /// <summary>m further back by the operator's own settings.</summary>
         public double Moved { get; private set; }
+        /// <summary>Where the tool in use is by the implement's description, m behind the coupling.</summary>
+        public double ToolBehind { get; private set; }
         /// <summary>How far each section works ahead of the tool in use (m; behind is negative); null: all in line.</summary>
         public double[] Ahead { get; private set; }
         /// <summary>The sections' edges (m from the tractor's line, + right; one more than there are sections) while the
         /// implement works wider or narrower on one side; null: the tool's own. The passes stay the tool's width apart.</summary>
         public double[] Edges { get; private set; }
+        /// <summary>Where a spreader opens and where it closes, m behind the coupling, by the switching points of the fertiliser
+        /// chosen in it; null: not known, both on the line of <see cref="Behind"/>.</summary>
+        public LiveGeometry.Lines? Lines { get; private set; }
         public LiveGeometry.Times? Delays => _found == null ? null : Live.Delays(_found.Pool);
 
         // ---- What it hears ----
@@ -178,7 +186,7 @@ namespace AgLibrary.Isobus
                 else if (_host.MayChangeTool) { _settled = true; Load(known.Profile, made ? "created" : "picked"); }
             }
             // Not while the implement is still saying its new places.
-            if (Live.Quiet || !InUse) { Ahead = Shift(); Edges = LiveEdges(); }
+            if (Live.Quiet || !InUse) { Ahead = Shift(); Edges = LiveEdges(); Lines = FindLines(); }
         }
 
         /// <summary>The operator's press: picks the implement's tool, making it when there is none.</summary>
@@ -237,8 +245,47 @@ namespace AgLibrary.Isobus
             var f = _found.Layout;
             double tool = f.Mount == "trailing" ? f.TrailingHitch + f.ToolToPivot : f.Mount == "front" ? -f.FromHitch : f.FromHitch;
             if (_host.IsTrailing && f.Mount == "trailing") Moved = Math.Round(_host.TrailingLength - tool, 2);
+            ToolBehind = tool;
             var ahead = Behind.Select(b => Math.Round(tool - b, 3)).ToArray();
             return ahead.All(a => Math.Abs(a) < 0.05) ? null : ahead;
+        }
+
+        // It says its switching points when a fertiliser is chosen or shown, not each time it connects: the last ones it said
+        // with this same pattern are kept.
+        private LiveGeometry.Lines? FindLines()
+        {
+            if (!InUse || Behind == null) return null;
+            Live.Said(_found.Pool, out double? furthest, out double? between);
+            if (furthest == null) return null;
+            string key = string.Format(CultureInfo.InvariantCulture, "{0}\t{1:0.00}\t{2:0.00}", Hex(_found.Pool.Name), furthest, Behind.Max());
+            var said = Live.SwitchLines(_found.Pool, _found.Layout.Width);
+            if (said != null)
+            {
+                string line = string.Format(CultureInfo.InvariantCulture, "{0:0.000}\t{1:0.000}", said.Value.On, said.Value.Off);
+                if (!_lines.TryGetValue(key, out string had) || had != line)
+                {
+                    _lines[key] = line;
+                    try { File.WriteAllLines(_linesFile, _lines.Select(l => l.Key + "\t" + l.Value)); }
+                    catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { } // only for the next start
+                }
+                return said;
+            }
+            if (!_lines.TryGetValue(key, out string kept)) return null;
+            var part = kept.Split('\t');
+            if (!double.TryParse(part[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double on)
+                || !double.TryParse(part[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double off)) return null;
+            var lines = new LiveGeometry.Lines { On = on, Off = off };
+            return LiveGeometry.Agree(lines, furthest, between) ? lines : (LiveGeometry.Lines?)null;
+        }
+
+        private void ReadLines()
+        {
+            try
+            {
+                if (!File.Exists(_linesFile)) return;
+                foreach (var p in File.ReadAllLines(_linesFile).Select(l => l.Split('\t')).Where(p => p.Length == 5)) _lines[p[0] + "\t" + p[1] + "\t" + p[2]] = p[3] + "\t" + p[4];
+            }
+            catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException) { }
         }
 
         private static bool NoWidth(Found f) => f.Layout.Notes.Contains(ImplementLayout.NoteWidth);

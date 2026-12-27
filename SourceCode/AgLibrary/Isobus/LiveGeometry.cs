@@ -16,7 +16,9 @@ namespace AgLibrary.Isobus
     /// </summary>
     public sealed class LiveGeometry
     {
-        private const int OffsetX = 134, OffsetY = 135, Width = 67, OnTime = 205, OffTime = 206;
+        private const int OffsetX = 134, OffsetY = 135, Width = 67, OnTime = 205, OffTime = 206, Length = 226;
+        // An Amazone spreader's switching points on its terminal page, kept like process data of an element that can't exist.
+        private const int OnPoint = 347, OffPoint = 348, ScreenElement = 0xFFF;
         private const int EntrySize = 12;
 
         /// <summary>The most frames one message to AgOpenGPS holds (its length is one byte).</summary>
@@ -52,18 +54,20 @@ namespace AgLibrary.Isobus
             {
                 if ((data[at] & 0x0F) != 3) return false;
                 int ddi = data[at + 2] | data[at + 3] << 8;
-                if (ddi != OffsetX && ddi != OffsetY && ddi != Width && ddi != OnTime && ddi != OffTime) return false;
+                if (ddi != OffsetX && ddi != OffsetY && ddi != Width && ddi != OnTime && ddi != OffTime && ddi != Length
+                    && !((ddi == OnPoint || ddi == OffPoint) && (data[at] >> 4 | data[at + 1] << 4) == ScreenElement)) return false;
                 int value = BitConverter.ToInt32(data, at + 4);
                 // Some send a negative offset as 16 bits without the sign (as the task controller reads it).
                 if ((ddi == OffsetX || ddi == OffsetY) && value >= 0x8000 && value <= 0xFFFF) value = (short)value;
                 var key = new Key { Address = from, Element = data[at] >> 4 | data[at + 1] << 4, Ddi = ddi };
-                lock (_lock)
-                {
-                    if (_values.TryGetValue(key, out int had) && had == value) return false;
-                    _values[key] = value;
-                    _changed = _now();
-                    return true;
-                }
+                return Keep(key, value);
+            }
+            // The implement changes a number on its terminal page (ISO 11783-6, change numeric value).
+            if (pf == 0xE7 && data[at] == 0xA8)
+            {
+                int number = data[at + 1] | data[at + 2] << 8;
+                return (number == OnPoint || number == OffPoint)
+                    && Keep(new Key { Address = from, Element = ScreenElement, Ddi = number }, BitConverter.ToInt32(data, at + 4));
             }
             if (pf == 0xEE && from < 254)
             {
@@ -79,6 +83,17 @@ namespace AgLibrary.Isobus
                 }
             }
             return false;
+        }
+
+        private bool Keep(Key key, int value)
+        {
+            lock (_lock)
+            {
+                if (_values.TryGetValue(key, out int had) && had == value) return false;
+                _values[key] = value;
+                _changed = _now();
+                return true;
+            }
         }
 
         public void Clear() { lock (_lock) { _addresses.Clear(); _values.Clear(); } }
@@ -114,6 +129,50 @@ namespace AgLibrary.Isobus
         }
 
         public struct Times { public double On, Off; }
+
+        /// <summary>Where a spreader opens and closes, m behind the coupling.</summary>
+        public struct Lines { public double On, Off; }
+
+        // m from the lower links to an Amazone ZA-TS's discs.
+        private const double Discs = 0.75;
+
+        /// <summary>The line furthest behind (m behind the coupling) and the distance between both lines, as the implement
+        /// says them to the task controller. It doesn't say there which one opens. Null: not said.</summary>
+        public void Said(ImplementPool pool, out double? furthest, out double? between)
+        {
+            furthest = between = null;
+            lock (_lock)
+            {
+                byte? at = Address(pool);
+                if (at == null) return;
+                var sections = new HashSet<int>(pool.AllSections.Select(s => s.Number)) { pool.ConnectorNumber };
+                var booms = _values.Where(v => v.Key.Address == at && v.Key.Ddi == OffsetX && !sections.Contains(v.Key.Element)).Select(v => v.Value).ToList();
+                if (booms.Count > 0 && booms.All(b => b == booms[0])) furthest = -booms[0] / 1000.0;
+                var lengths = _values.Where(v => v.Key.Address == at && v.Key.Ddi == Length).Select(v => v.Value).ToList();
+                if (lengths.Count > 0 && lengths.All(l => l == lengths[0])) between = lengths[0] / 1000.0;
+            }
+        }
+
+        /// <summary>The opening and closing lines of an Amazone spreader, from the switching points of its fertiliser: these
+        /// are counted from the edge of the ground already spread, half a working width from the middle of that pass. Null
+        /// while it hasn't said them, or when they don't give the line that it says to the task controller.</summary>
+        public Lines? SwitchLines(ImplementPool pool, double width)
+        {
+            Said(pool, out double? furthest, out double? between);
+            lock (_lock)
+            {
+                byte? at = Address(pool);
+                if (at == null || furthest == null) return null;
+                if (!_values.TryGetValue(new Key { Address = at.Value, Element = ScreenElement, Ddi = OnPoint }, out int on)
+                    || !_values.TryGetValue(new Key { Address = at.Value, Element = ScreenElement, Ddi = OffPoint }, out int off)) return null;
+                var lines = new Lines { On = Math.Round(on / 10.0 - width / 2 + Discs, 3), Off = Math.Round(width / 2 - (off - 1000) / 10.0 + Discs, 3) };
+                return Agree(lines, furthest, between) ? lines : (Lines?)null;
+            }
+        }
+
+        public static bool Agree(Lines lines, double? furthest, double? between) =>
+            furthest != null && Math.Abs(Math.Max(lines.On, lines.Off) - furthest.Value) < 0.06
+            && (between == null || Math.Abs(Math.Abs(lines.On - lines.Off) - between.Value) < 0.06);
 
         /// <summary>The time in s its sections take to open and to close, as it says; null while it hasn't.</summary>
         public Times? Delays(ImplementPool pool)

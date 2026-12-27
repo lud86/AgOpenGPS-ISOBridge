@@ -30,6 +30,11 @@ namespace AgOpenGPS.Properties
         public bool setTool_isSectionsNotZones = true;
         public bool setTool_isSectionOffWhenOut = true;
         public bool setTool_isDisplayTramControl = true;
+        //a spreader's own opening and closing lines, m behind the lower links, and the pattern they were copied for
+        public bool setTool_isIsobusLinesOn = false;
+        public double setTool_isobusOnLine = 0;
+        public double setTool_isobusOffLine = 0;
+        public double setTool_isobusLinesPattern = 0;
         public bool setTool_isTramOuterInverted = false;
         public bool setTool_isDirectionMarkers = true;
         public double setTool_trailingToolToPivotLength = 0;

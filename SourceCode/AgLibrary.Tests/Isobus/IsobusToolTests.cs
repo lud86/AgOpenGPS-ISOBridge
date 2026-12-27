@@ -326,6 +326,39 @@ namespace AgLibrary.Tests.Isobus
             Assert.That(s.Ahead, Is.Null, "the implement is gone");
         }
 
+        // As recorded on a ZA-TS, 36 m: activation and stop point, the line it says to the task controller, the lines on its page.
+        [TestCase(390, 980, -21750, 1000, 21.75, 20.75)]
+        [TestCase(300, 1040, -14750, null, 12.75, 14.75)]
+        [TestCase(360, 1000, -18750, null, 18.75, 18.75)]
+        [TestCase(300, 1020, -16750, 4000, 12.75, 16.75)]
+        public void A_spreaders_switching_points_give_its_two_lines(int on, int off, int boom, int? length, double opens, double closes)
+        {
+            var numbers = new List<int>();
+            Write(7, Spreader(numbers).Bytes);
+            var agio = new LiveGeometry(() => _now);
+            var s = Service();
+            void PassOn(IsobusToolService to) { foreach (var m in agio.Pack()) to.Live.Unpack(new byte[5].Concat(m).ToArray(), 5, m.Length); }
+            byte[] Shown(int number, int value) => new byte[] { 0xA8, (byte)number, (byte)(number >> 8), 0xFF }.Concat(BitConverter.GetBytes(value)).ToArray();
+            for (int i = 0; i < 16; i++) { agio.Heard(0x0CCB81A0, Value(numbers[i], 134, Yara[i < 8 ? i : 15 - i])); agio.Heard(0x0CCB81A0, Value(numbers[i], 135, -16875 + 2250 * i)); agio.Heard(0x0CCB81A0, Value(numbers[i], 67, 2250)); }
+            agio.Heard(0x0CCB81A0, Value(2, 134, boom));
+            if (length != null) agio.Heard(0x0CCB81A0, Value(numbers[0], 226, length.Value));
+            PassOn(s); Run(s, 16);
+            Assert.That(s.Lines, Is.Null, "not said yet");
+            agio.Heard(0x1CE726A0, Shown(348, off)); agio.Heard(0x1CE726A0, Shown(347, on));
+            PassOn(s); Run(s, 16, 500);
+            Assert.That(new[] { s.Lines.Value.On, s.Lines.Value.Off }, Is.EqualTo(new[] { opens, closes }).Within(0.001));
+
+            // The next day it says its pattern alone: the points it said with it are kept.
+            var next = Service();
+            foreach (var m in agio.Pack()) for (int at = 0; at < m.Length; at += 12) if (m[at + 4] >> 4 != 15 || m[at + 5] != 0xFF) next.Live.Heard(BitConverter.ToUInt32(m, at), m, at + 4);
+            Run(next, 16);
+            Assert.That(new[] { next.Lines.Value.On, next.Lines.Value.Off }, Is.EqualTo(new[] { opens, closes }).Within(0.001));
+
+            // Points that don't give the line it says: another machine's numbers.
+            agio.Heard(0x1CE726A0, Shown(347, 700)); PassOn(s); Run(s, 16, 500);
+            Assert.That(s.Lines?.On ?? 0, Is.Not.EqualTo(70 - 18 + 0.75));
+        }
+
         // ---- The bridge ----
 
         [Test]

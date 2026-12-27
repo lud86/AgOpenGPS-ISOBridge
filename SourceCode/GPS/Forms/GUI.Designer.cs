@@ -290,6 +290,9 @@ namespace AgOpenGPS
                 //reset the counter
                 oneSecondCounter = 0;
 
+                //what a moved control leaves behind on the window's own background
+                Invalidate();
+
                 //counter used for saving field in background - is actually 30 second
                 fileSaveCounter++;
 

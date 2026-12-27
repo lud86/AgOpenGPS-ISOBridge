@@ -283,7 +283,7 @@ namespace AgOpenGPS
         {
             if (((NudlessNumericUpDown)sender).ShowKeypad(this))
             {
-                if (nudLookAheadOff.Value > (nudLookAhead.Value * 0.8m))
+                if (!mf.isobusTool.HasLines && nudLookAheadOff.Value > (nudLookAhead.Value * 0.8m))
                 {
                     nudLookAheadOff.Value = nudLookAhead.Value * 0.8m;
                 }
@@ -298,7 +298,7 @@ namespace AgOpenGPS
         {
             if (((NudlessNumericUpDown)sender).ShowKeypad(this))
             {
-                if (nudLookAheadOff.Value > (nudLookAhead.Value * 0.8m))
+                if (!mf.isobusTool.HasLines && nudLookAheadOff.Value > (nudLookAhead.Value * 0.8m))
                 {
                     nudLookAheadOff.Value = nudLookAhead.Value * 0.8m;
                 }

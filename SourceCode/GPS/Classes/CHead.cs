@@ -46,8 +46,8 @@ namespace AgOpenGPS
                 for (int j = 0; j < mf.tool.numOfSections; j++)
                 {
                     //with a curved pattern each section has its own two points
-                    isLeftInWk = j == 0 || mf.isobusTool.IsShifted ? IsPointInsideHeadArea(mf.section[j].leftPoint) : isRightInWk;
-                    isRightInWk = IsPointInsideHeadArea(mf.section[j].rightPoint);
+                    isLeftInWk = j == 0 || mf.isobusTool.IsShifted ? IsPointInsideHeadArea(mf.isobusTool.DecidingLeft(j)) : isRightInWk;
+                    isRightInWk = IsPointInsideHeadArea(mf.isobusTool.DecidingRight(j));
 
                     //save left side
                     if (j == 0)
@@ -89,17 +89,24 @@ namespace AgOpenGPS
                 for (int j = 0; j < mf.tool.numOfSections; j++)
                 {
                     //pos is still the left edge of this section
-                    double startHeight = (mf.tool.lookAheadDistanceOnPixelsLeft + (mOn * pos)) * 0.1;
+                    double lookLeft = mf.tool.lookAheadDistanceOnPixelsLeft, slope = mOn;
+                    if (mf.isobusTool.IsClosingNext(j))
+                    {
+                        lookLeft = mf.tool.lookAheadDistanceOffPixelsLeft;
+                        slope = (mf.tool.lookAheadDistanceOffPixelsRight - lookLeft) / mf.tool.rpWidth;
+                    }
+                    vec2 leftPoint = mf.isobusTool.DecidingLeft(j), rightPoint = mf.isobusTool.DecidingRight(j);
+                    double startHeight = (lookLeft + (slope * pos)) * 0.1;
                     bool isLookLeftIn = j == 0 || mf.isobusTool.IsShifted ? IsPointInsideHeadArea(new vec2(
-                        mf.section[j].leftPoint.easting + (sinAB * startHeight),
-                        mf.section[j].leftPoint.northing + (cosAB * startHeight))) : isLookRightIn;
+                        leftPoint.easting + (sinAB * startHeight),
+                        leftPoint.northing + (cosAB * startHeight))) : isLookRightIn;
 
                     pos += mf.section[j].rpSectionWidth;
-                    double endHeight = (mf.tool.lookAheadDistanceOnPixelsLeft + (mOn * pos)) * 0.1;
+                    double endHeight = (lookLeft + (slope * pos)) * 0.1;
 
                     isLookRightIn = IsPointInsideHeadArea(new vec2(
-                        mf.section[j].rightPoint.easting + (sinAB * endHeight),
-                        mf.section[j].rightPoint.northing + (cosAB * endHeight)));
+                        rightPoint.easting + (sinAB * endHeight),
+                        rightPoint.northing + (cosAB * endHeight)));
 
                     mf.section[j].isLookOnInHeadland = !isLookLeftIn && !isLookRightIn;
                 }
