@@ -258,6 +258,7 @@ namespace AgOpenGPS
 
         private void tabVConfig_Enter(object sender, EventArgs e)
         {
+            configVehicleControl.ArrangeFromTop();
             configVehicleControl.Initialize(mf.vehicle.VehicleConfig);
         }
 
