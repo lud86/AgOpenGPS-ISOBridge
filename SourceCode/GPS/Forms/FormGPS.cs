@@ -454,8 +454,8 @@ namespace AgOpenGPS
             oglMain.Left = 75;
             oglMain.Width = this.Width - statusStripLeft.Width - 84;
 
-            panelSim.Left = Width / 2 - 330;
-            panelSim.Width = 700;
+            panelSim.Left = oglMain.Left;
+            panelSim.Width = oglMain.Width;
             panelSim.Top = Height - 60;
 
             //set the language to last used
