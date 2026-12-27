@@ -84,6 +84,8 @@ namespace AgOpenGPS.Forms
 
             string warning = "";
             if (service.Changed) warning += "La largeur de l'outil a changé : appuie sur « Mettre à jour ».\r\n";
+            if (service.InUse && !mf.tool.isToolTrailing && Math.Abs(mf.tool.hitchLength) > CIsobusTool.LongestAxleToHitch)
+                warning += "Essieu - attelage trop long : mets la distance de l'essieu arrière aux rotules. La nappe s'ajoute derrière.\r\n";
             LiveGeometry.Times? delays = service.Delays;
             if (delays != null && service.InUse
                 && (Math.Abs(delays.Value.On - mf.tool.lookAheadOnSetting) > 0.05 || Math.Abs(delays.Value.Off - mf.tool.lookAheadOffSetting) > 0.05))

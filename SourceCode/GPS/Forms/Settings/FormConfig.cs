@@ -20,6 +20,11 @@ namespace AgOpenGPS
 
         private bool isClosing = false;
 
+        //the pages scroll in here when the window is shorter than they are, so the OK button is never covered
+        private readonly Panel panelPages = new Panel { Dock = DockStyle.Fill, AutoScroll = true };
+        private readonly Size fullSize;
+        private readonly Size fullPages;
+
         //constructor
         public FormConfig(Form callingForm)
         {
@@ -30,6 +35,28 @@ namespace AgOpenGPS
             tab1.Appearance = TabAppearance.FlatButtons;
             tab1.ItemSize = new Size(0, 1);
             tab1.SizeMode = TabSizeMode.Fixed;
+
+            fullPages = tab1.Size;
+            //what the pages, the menu and the bottom bar need: the window itself can come out shorter than that
+            fullSize = new Size(Math.Max(ClientSize.Width, panelLeftSideMenu.Width + fullPages.Width + Padding.Horizontal),
+                Math.Max(ClientSize.Height, fullPages.Height + panelBottom.Height + Padding.Vertical));
+            Controls.Remove(tab1);
+            tab1.Dock = DockStyle.None;
+            tab1.Location = Point.Empty;
+            panelPages.Controls.Add(tab1);
+            Controls.Add(panelPages);
+            panelPages.BringToFront();
+            panelPages.Resize += (s, e) => FitPages();
+
+            //depending on the display scale these two came out taller than their page, their lower part out of reach
+            configSummaryControl.Dock = DockStyle.Fill;
+            configVehicleControl.Dock = DockStyle.Fill;
+
+            FormBorderStyle = FormBorderStyle.Sizable;
+            MinimumSize = new Size(Math.Min(600, fullSize.Width), Math.Min(400, fullSize.Height));
+            ControlBox = true;
+            MaximizeBox = true;
+            Shown += (s, e) => FitWindow();
 
             HideSubMenu();
 
@@ -260,12 +287,35 @@ namespace AgOpenGPS
             }
         }
 
+        /// <summary>As large as designed, or as the screen allows, in the middle of it.</summary>
+        private void FitWindow()
+        {
+            Rectangle area = Screen.FromControl(mf).WorkingArea;
+            //the frame, measured on the window itself
+            Size full = fullSize + (Size - ClientSize);
+            int width = Math.Min(full.Width, area.Width), height = Math.Min(full.Height, area.Height);
+            SetBounds(area.Left + (area.Width - width) / 2, area.Top + (area.Height - height) / 2, width, height);
+            FitPages();
+        }
+
+        /// <summary>The pages fill the window, but never get smaller than designed: what is anchored to their bottom would
+        /// slide over the rest.</summary>
+        private void FitPages()
+        {
+            Size room = panelPages.Size;
+            bool isShort = room.Height < fullPages.Height;
+            int bar = isShort ? SystemInformation.VerticalScrollBarWidth : 0;
+            tab1.Size = new Size(Math.Max(room.Width - bar, fullPages.Width * 9 / 10), Math.Max(room.Height, fullPages.Height));
+            panelLeftSideMenu.AutoScroll = isShort;
+        }
+
         private void FormConfig_FormClosing(object sender, FormClosingEventArgs e)
         {
+            //the window's cross is the OK button: taking the focus lets the open page save what it holds
             if (!isClosing)
             {
-                e.Cancel = true;
-                return;
+                isClosing = true;
+                btnOK.Focus();
             }
 
             //reload all the settings

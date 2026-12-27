@@ -207,13 +207,19 @@ namespace AgOpenGPS
 
         public IEnumerable<string> ToolNames => Directory.EnumerateFiles(RegistrySettings.toolsDirectory, "*.xml").Select(Path.GetFileNameWithoutExtension);
 
+        /// <summary>m; no tractor has its lower links further behind the axle.</summary>
+        public const double LongestAxleToHitch = 4;
+
         private static string PathOf(string name) => Path.Combine(RegistrySettings.toolsDirectory, name + ".xml");
 
         public void CreateTool(string name, ImplementLayout layout)
         {
             var settings = new ToolSettings();
             //the implement can't know the tractor: the distance from its axle is the present tool's, to be checked
-            settings.setVehicle_hitchLength = Math.Abs(ToolSettings.Default.setVehicle_hitchLength) + layout.FromHitch;
+            double axleToHitch = Math.Abs(ToolSettings.Default.setVehicle_hitchLength);
+            //a spreader set by hand has the throwing distance in there, which the implement says itself: not twice
+            if (axleToHitch > LongestAxleToHitch) axleToHitch = 1;
+            settings.setVehicle_hitchLength = axleToHitch + layout.FromHitch;
             Put(layout, settings);
             XmlSettingsHandler.SaveXMLFile(PathOf(name), settings);
             Log.EventWriter($"ISOBUS tool created: {name} ({layout.Stamp})");
