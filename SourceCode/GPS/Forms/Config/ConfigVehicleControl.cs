@@ -26,6 +26,21 @@ namespace AgOpenGPS.Forms.Config
             labelOpacity.Text = gStr.gsOpacity + ":";
         }
 
+        /// <summary>Everything from the top of the page. It was laid out from the bottom, and depending on the display scale
+        /// it slid down with its lower part out of reach.</summary>
+        public void ArrangeFromTop()
+        {
+            int down = labelVehicleGroupBox.Top;
+            foreach (Control c in Controls)
+            {
+                c.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+                c.Top -= down;
+            }
+            btnOpacityDn.Left = lblOpacityPercent.Left - btnOpacityDn.Width - 3;
+            btnOpacityUp.Left = lblOpacityPercent.Right + 3;
+            labelImage.Top = 0;
+        }
+
         public TractorBrand TractorBrand
         {
             get => _tractorBrand;
