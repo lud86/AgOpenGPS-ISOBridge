@@ -124,6 +124,7 @@ namespace AgOpenGPS.Forms
             if (service.Edges != null)
                 text += $"Bordure : {-service.Edges[0]:0.0} m à gauche, {service.Edges[service.Edges.Length - 1]:0.0} m à droite\r\n";
             text += $"Essieu - attelage : {Math.Abs(mf.tool.hitchLength):0.00} m (Outil > Attelage)";
+            if (mf.isobusTool.SpreaderTime != null) text += $"\r\nAnticipation donnée par l'épandeur : {mf.isobusTool.SpreaderTime:0.0} s";
             lblState.Text = text;
 
             string warning = "";
@@ -134,7 +135,7 @@ namespace AgOpenGPS.Forms
             if (service.InUse && !mf.tool.isToolTrailing && Math.Abs(mf.tool.hitchLength) > CIsobusTool.LongestAxleToHitch)
                 warning += "Essieu - attelage trop long : mets la distance de l'essieu arrière aux rotules. La nappe s'ajoute derrière.\r\n";
             LiveGeometry.Times? delays = service.Delays;
-            if (delays != null && service.InUse
+            if (delays != null && service.InUse && !mf.isobusTool.HasLines
                 && (Math.Abs(delays.Value.On - mf.tool.lookAheadOnSetting) > 0.05 || Math.Abs(delays.Value.Off - mf.tool.lookAheadOffSetting) > 0.05))
             {
                 warning += $"Délais donnés par l'outil : ouverture {delays.Value.On:0.0} s, fermeture {delays.Value.Off:0.0} s. "

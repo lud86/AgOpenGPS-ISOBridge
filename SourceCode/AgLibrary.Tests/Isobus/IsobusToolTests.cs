@@ -359,6 +359,24 @@ namespace AgLibrary.Tests.Isobus
             Assert.That(s.Lines?.On ?? 0, Is.Not.EqualTo(70 - 18 + 0.75));
         }
 
+        // The two pages photographed on the ZA-TS: the line furthest behind, their distance, the times, green and red.
+        [TestCase(-22750, 1000, 1000, 1300, 22.75, 21.75)]
+        [TestCase(-16750, 4000, 2200, 1000, 12.75, 16.75)]
+        [TestCase(-18750, 0, 1000, 1000, 18.75, 18.75)]
+        [TestCase(-16750, 4000, 1000, 1300, null, null)] // times of the fertiliser before
+        public void Its_times_tell_which_line_opens(int boom, int length, int on, int off, double? opens, double? closes)
+        {
+            var numbers = new List<int>();
+            Write(7, Spreader(numbers).Bytes);
+            var s = Service();
+            void Say(int element, int ddi, int value) => s.Live.Heard(0x0CCB81A0, Value(element, ddi, value));
+            for (int i = 0; i < 16; i++) { Say(numbers[i], 134, Yara[i < 8 ? i : 15 - i]); Say(numbers[i], 135, -16875 + 2250 * i); Say(numbers[i], 67, 2250); Say(numbers[i], 226, length); }
+            Say(2, 134, boom); Say(2, 205, on); Say(2, 206, off);
+            Run(s, 16);
+            Assert.That(s.Lines?.On, opens == null ? (NUnit.Framework.Constraints.IResolveConstraint)Is.Null : Is.EqualTo(opens).Within(0.001));
+            Assert.That(s.Lines?.Off, closes == null ? (NUnit.Framework.Constraints.IResolveConstraint)Is.Null : Is.EqualTo(closes).Within(0.001));
+        }
+
         // ---- The bridge ----
 
         [Test]

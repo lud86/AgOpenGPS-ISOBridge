@@ -170,6 +170,23 @@ namespace AgLibrary.Isobus
             }
         }
 
+        /// <summary>The same two lines from what it says to the task controller alone: the line furthest behind, the distance
+        /// between them, and the times. For a terminal that works with one line it lengthens the time of the line further
+        /// ahead by what it takes to drive that distance (at 12 km/h on a ZA-TS): that tells which one it is.</summary>
+        public Lines? TimedLines(ImplementPool pool)
+        {
+            Said(pool, out double? furthest, out double? between);
+            Times? times = Delays(pool);
+            if (furthest == null || between == null || times == null) return null;
+            double longer = Math.Round(times.Value.On - times.Value.Off, 3);
+            if (between.Value < 0.06) return Math.Abs(longer) < 0.06 ? new Lines { On = furthest.Value, Off = furthest.Value } : (Lines?)null;
+            // Times that don't belong to this distance: said before the fertiliser changed.
+            double speed = between.Value / Math.Max(Math.Abs(longer), 0.001);
+            if (speed < 2.5 || speed > 4.5) return null;
+            double ahead = Math.Round(furthest.Value - between.Value, 3);
+            return longer > 0 ? new Lines { On = ahead, Off = furthest.Value } : new Lines { On = furthest.Value, Off = ahead };
+        }
+
         public static bool Agree(Lines lines, double? furthest, double? between) =>
             furthest != null && Math.Abs(Math.Max(lines.On, lines.Off) - furthest.Value) < 0.06
             && (between == null || Math.Abs(Math.Abs(lines.On - lines.Off) - between.Value) < 0.06);

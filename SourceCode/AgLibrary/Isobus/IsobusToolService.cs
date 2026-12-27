@@ -258,7 +258,7 @@ namespace AgLibrary.Isobus
             Live.Said(_found.Pool, out double? furthest, out double? between);
             if (furthest == null) return null;
             string key = string.Format(CultureInfo.InvariantCulture, "{0}\t{1:0.00}\t{2:0.00}", Hex(_found.Pool.Name), furthest, Behind.Max());
-            var said = Live.SwitchLines(_found.Pool, _found.Layout.Width);
+            var said = Live.SwitchLines(_found.Pool, _found.Layout.Width) ?? Live.TimedLines(_found.Pool);
             if (said != null)
             {
                 string line = string.Format(CultureInfo.InvariantCulture, "{0:0.000}\t{1:0.000}", said.Value.On, said.Value.Off);
