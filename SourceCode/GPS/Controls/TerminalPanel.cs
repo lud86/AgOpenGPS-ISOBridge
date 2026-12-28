@@ -31,10 +31,15 @@ namespace AgOpenGPS.Controls
             var bar = new Panel { Dock = DockStyle.Top, Height = BarHeight };
             implements = new FlowLayoutPanel { Dock = DockStyle.Fill, WrapContents = false, BackColor = Color.Transparent };
             var buttons = new FlowLayoutPanel { Dock = DockStyle.Right, AutoSize = true, WrapContents = false };
-            buttons.Controls.Add(MakeButton("Joysticks", 104, terminal.ShowJoysticks));
-            buttons.Controls.Add(MakeButton("Taille", 70, NextSize));
-            buttons.Controls.Add(MakeButton("Réglages", 96, () => { using (var form = new FormTerminalSettings(terminal)) form.ShowDialog(FindForm()); }));
-            buttons.Controls.Add(MakeButton("✕", 48, () => terminal.Show(false)));
+            Button btnLong = null;
+            btnLong = MakeButton("Appui\r\nlong", 62, () => { View.IsLongNext = !View.IsLongNext; btnLong.BackColor = View.IsLongNext ? Color.DarkOrange : Color.Gainsboro; });
+            btnLong.Font = new Font("Tahoma", 9F, FontStyle.Bold);
+            View.LongUsed += () => btnLong.BackColor = Color.Gainsboro;
+            buttons.Controls.Add(btnLong);
+            buttons.Controls.Add(MakeButton("Joysticks", 88, terminal.ShowJoysticks));
+            buttons.Controls.Add(MakeButton("Taille", 60, NextSize));
+            buttons.Controls.Add(MakeButton("Réglages", 86, () => { using (var form = new FormTerminalSettings(terminal)) form.ShowDialog(FindForm()); }));
+            buttons.Controls.Add(MakeButton("✕", 42, () => terminal.Show(false)));
             bar.Controls.Add(implements);
             bar.Controls.Add(buttons);
             Controls.Add(View);
@@ -48,7 +53,7 @@ namespace AgOpenGPS.Controls
             var b = new Button
             {
                 Text = text, Size = new Size(width, 46), FlatStyle = FlatStyle.Flat, BackColor = Color.Gainsboro, ForeColor = Color.Black,
-                Font = new Font("Tahoma", 11F), Margin = new Padding(2, 4, 2, 4), TabStop = false,
+                Font = new Font("Tahoma", 10F), Margin = new Padding(2, 4, 2, 4), TabStop = false,
             };
             b.Click += (s, e) => click();
             return b;

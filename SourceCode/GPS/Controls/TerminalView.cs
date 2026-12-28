@@ -37,6 +37,7 @@ namespace AgOpenGPS.Controls
         {
             this.painter = painter;
             watch.Tick += (s, e) => Watch();
+            hold.Tick += (s, e) => { hold.Stop(); End(KeyState.Released); };
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.Opaque | ControlStyles.ResizeRedraw, true);
         }
 
@@ -67,7 +68,9 @@ namespace AgOpenGPS.Controls
         protected override void OnSizeChanged(EventArgs e)
         {
             base.OnSizeChanged(e);
+            isResized = true;
             End(KeyState.Aborted);
+            isResized = false;
             Redraw();
         }
 
@@ -157,6 +160,7 @@ namespace AgOpenGPS.Controls
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            if (IsFingersClick()) return;
             downAt = Environment.TickCount;
             Tell("+mouse " + e.Button);
             if (e.Button == MouseButtons.Left) Down(e.Location);
@@ -183,6 +187,7 @@ namespace AgOpenGPS.Controls
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
+            if (finger != 0) return;
             Move(e.Location);
         }
 
@@ -194,14 +199,14 @@ namespace AgOpenGPS.Controls
         protected override void OnMouseUp(MouseEventArgs e)
         {
             base.OnMouseUp(e);
-            if (e.Button == MouseButtons.Left) End(KeyState.Released);
+            if (finger == 0 && e.Button == MouseButtons.Left) End(KeyState.Released);
         }
 
         protected override void OnMouseCaptureChanged(EventArgs e)
         {
             base.OnMouseCaptureChanged(e);
             //also comes just before the mouse-up of an ordinary release
-            if (!Capture) End((MouseButtons & MouseButtons.Left) == 0 && downPlace.Contains(PointToClient(MousePosition)) ? KeyState.Released : KeyState.Aborted);
+            if (!Capture && finger == 0) End((MouseButtons & MouseButtons.Left) == 0 && downPlace.Contains(PointToClient(MousePosition)) ? KeyState.Released : KeyState.Aborted);
         }
 
         protected override void OnVisibleChanged(EventArgs e)
@@ -212,6 +217,7 @@ namespace AgOpenGPS.Controls
 
         private void Begin(bool isButton, ushort id, RectangleF place)
         {
+            if (IsLongNext) { IsLongNext = false; LongUsed?.Invoke(); hold.Start(); }
             isDown = true; isDownButton = isButton; downId = id; downPlace = place;
             Key?.Invoke(isButton, id, KeyState.Pressed);
             Invalidate();
@@ -220,32 +226,38 @@ namespace AgOpenGPS.Controls
         private void End(KeyState state)
         {
             if (!isDown) return;
+            //a long press asked for by the button goes on after the finger; it ends by itself, or with the screen
+            if (hold.Enabled && Visible && !isResized) return;
+            hold.Stop();
             isDown = false;
             Tell("key " + downId + " " + state);
             Key?.Invoke(isDownButton, downId, state);
             Invalidate();
         }
 
-        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool SetProp(IntPtr window, string name, IntPtr value);
+        [DllImport("user32.dll")] private static extern bool RegisterTouchWindow(IntPtr window, uint flags);
+        [DllImport("user32.dll")] private static extern bool GetTouchInputInfo(IntPtr touch, int count, [In, Out] TouchInput[] inputs, int size);
+        [DllImport("user32.dll")] private static extern bool CloseTouchInputHandle(IntPtr touch);
+        [DllImport("user32.dll")] private static extern bool PhysicalToLogicalPointForPerMonitorDPI(IntPtr window, ref Point point);
+        [DllImport("user32.dll")] private static extern IntPtr GetMessageExtraInfo();
         [DllImport("user32.dll")] private static extern bool SetWindowFeedbackSetting(IntPtr window, int feedback, uint flags, uint size, ref int isOn);
 
-        [StructLayout(LayoutKind.Sequential)] private struct GestureConfig { public int Id, Want, Block; }
-        [DllImport("user32.dll")] private static extern bool SetGestureConfig(IntPtr window, int reserved, int count, ref GestureConfig config, int size);
+        [StructLayout(LayoutKind.Sequential)]
+        private struct TouchInput { public int X, Y; public IntPtr Source; public uint Id, Flags, Mask, Time; public IntPtr Extra; public uint Width, Height; }
 
         /// <summary>What the operator's fingers do, for the log: a key that isn't held as it should be can be found out.</summary>
         public event Action<string> Touched;
         private long downAt;
         private void Tell(string what) => Touched?.Invoke(what + (what.StartsWith("+") ? "" : $" after {Environment.TickCount - downAt} ms"));
 
-        //no waiting for a press-and-hold here, and none of its pictures: this window has no right click
+        //As AgISOVirtualTerminal does: a window that says it takes touches gets them as they are. In any other, Windows makes
+        //a right click of a finger that stays.
         protected override void OnHandleCreated(EventArgs e)
         {
             base.OnHandleCreated(e);
             try
             {
-                SetProp(Handle, "MicrosoftTabletPenServiceProperty", (IntPtr)(0x1 | 0x8 | 0x10 | 0x10000));
-                var none = new GestureConfig { Block = 1 }; //all gestures
-                SetGestureConfig(Handle, 0, 1, ref none, Marshal.SizeOf(typeof(GestureConfig)));
+                Tell("+touch window " + RegisterTouchWindow(Handle, 0));
                 int off = 0;
                 for (int feedback = 1; feedback <= 11; feedback++) SetWindowFeedbackSetting(Handle, feedback, 0, sizeof(int), ref off);
             }
@@ -260,52 +272,90 @@ namespace AgOpenGPS.Controls
         private bool Finger(ref Message m)
         {
             const int WM_POINTERUPDATE = 0x0245, WM_POINTERDOWN = 0x0246, WM_POINTERUP = 0x0247, WM_POINTERCAPTURECHANGED = 0x024C;
-            const int mouse = 4, primary = 0x2000, canceled = 0x8000, slack = 12;
+            const int mouse = 4, primary = 0x2000, canceled = 0x8000;
             if (m.Msg < WM_POINTERUPDATE || m.Msg > WM_POINTERCAPTURECHANGED) return false;
             uint word = (uint)m.WParam.ToInt64(), pointer = word & 0xFFFF;
             int flags = (int)(word >> 16);
-            if (pointer != finger || m.Msg == WM_POINTERDOWN)
+            //All that a finger does stays here, also a second one's: whatever goes on to Windows comes back as a click.
+            if (GetPointerType(pointer, out int type) && type == mouse) return false;
+            fingerAt = Environment.TickCount;
+            if (m.Msg == WM_POINTERDOWN) { if ((flags & primary) != 0) FingerDown(pointer, PlaceOf(m.LParam), "pointer"); }
+            else if (pointer != finger) return true;
+            else if (m.Msg == WM_POINTERUPDATE) FingerMove(PlaceOf(m.LParam));
+            else if (m.Msg == WM_POINTERUP) FingerUp((flags & canceled) == 0);
+            else if (m.Msg == WM_POINTERCAPTURECHANGED) FingerUp(false);
+            else return false;
+            return true;
+        }
+
+        //the older messages: what comes when Windows gives no pointers
+        private void Touches(ref Message m)
+        {
+            const uint move = 1, down = 2, up = 4, primary = 0x10, ofTouch = 0x10000;
+            var inputs = new TouchInput[(int)(m.WParam.ToInt64() & 0xFFFF)];
+            if (!GetTouchInputInfo(m.LParam, inputs.Length, inputs, Marshal.SizeOf(typeof(TouchInput)))) return;
+            CloseTouchInputHandle(m.LParam);
+            fingerAt = Environment.TickCount;
+            foreach (TouchInput t in inputs)
             {
-                //All that a finger does stays here, also a second one's: whatever goes on to Windows comes back as a click,
-                //or a right click after a long press.
-                if (GetPointerType(pointer, out int type) && type == mouse) return false;
-                if (m.Msg != WM_POINTERDOWN || (flags & primary) == 0) return true;
-                //The first finger on the screen: the one before has left it, even if its end was never told (a window that
-                //opened under it).
-                if (finger != 0) { Lift("lost finger"); End(KeyState.Aborted); }
-                finger = pointer;
-                downAt = Environment.TickCount;
-                heardAt = downAt; updates = 0;
-                Tell($"+finger {pointer} {flags:X}");
-                watch.Start();
-                Down(PlaceOf(m.LParam));
-                if (isDown) downPlace.Inflate(slack, slack); //a finger rolls a little
-                return true;
+                uint id = t.Id | ofTouch;
+                var at = new Point(t.X / 100, t.Y / 100);
+                try { PhysicalToLogicalPointForPerMonitorDPI(Handle, ref at); } catch (EntryPointNotFoundException) { }
+                at = PointToClient(at);
+                if ((t.Flags & down) != 0) { if ((t.Flags & primary) != 0) FingerDown(id, at, "touch"); }
+                else if (id != finger) continue;
+                else if ((t.Flags & up) != 0) FingerUp(true);
+                else if ((t.Flags & move) != 0) FingerMove(at);
             }
-            switch (m.Msg)
-            {
-                case WM_POINTERUPDATE: heardAt = Environment.TickCount; updates++; Move(PlaceOf(m.LParam)); return true;
-                case WM_POINTERUP: Lift($"-finger, {updates} moves,"); End((flags & canceled) != 0 ? KeyState.Aborted : KeyState.Released); return true;
-                case WM_POINTERCAPTURECHANGED: Lift("finger taken"); End(KeyState.Aborted); return true;
-                default: return false;
-            }
+        }
+
+        private void FingerDown(uint id, Point at, string by)
+        {
+            //the one before has left the screen, even if its end was never told (a window that opened under it)
+            if (finger != 0) { Lift("lost finger"); End(KeyState.Aborted); }
+            finger = id;
+            downAt = heardAt = Environment.TickCount; updates = 0;
+            Tell("+finger by " + by);
+            watch.Start();
+            Down(at);
+            if (isDown) downPlace.Inflate(12, 12); //a finger rolls a little
+        }
+
+        private void FingerMove(Point at) { heardAt = Environment.TickCount; updates++; Move(at); }
+
+        private void FingerUp(bool isWhole) { Lift($"-finger, {updates} moves,"); End(isWhole ? KeyState.Released : KeyState.Aborted); }
+
+        private long fingerAt = -100000;
+
+        //the click that Windows makes of a finger that was heard here already
+        private bool IsFingersClick()
+        {
+            if (finger != 0) return true;
+            return Environment.TickCount - fingerAt < 1500 && (GetMessageExtraInfo().ToInt64() & 0xFFFFFF00) == 0xFF515700;
         }
 
         private void Lift(string why) { finger = 0; watch.Stop(); Tell(why); }
 
         //A key moves the implement for as long as it is held: it may never stay down when the end of a touch isn't told. A
         //finger on the screen is heard of all the time; one that no longer is has gone.
-        private const int SilentMs = 2000;
+        private const int SilentMs = 3000;
         private readonly Timer watch = new Timer { Interval = 100 };
         private long heardAt;
         private int updates;
         private void Watch()
         {
             if (finger == 0) { watch.Stop(); return; }
-            if (Environment.TickCount - heardAt < SilentMs) return;
+            if (Environment.TickCount - heardAt < SilentMs && FindForm()?.CanFocus != false) return; //or a window opened over it
             Lift($"silent finger, {updates} moves,");
             End(KeyState.Aborted);
         }
+
+        /// <summary>The next key touched is held for two seconds, however short the touch: for a touch screen that gives no
+        /// long presses.</summary>
+        public bool IsLongNext { get; set; }
+        public event Action LongUsed;
+        private readonly Timer hold = new Timer { Interval = 2000 };
+        private bool isResized;
 
         private Point PlaceOf(IntPtr lParam)
         {
@@ -316,14 +366,13 @@ namespace AgOpenGPS.Controls
         protected override void WndProc(ref Message m)
         {
             if (Finger(ref m)) { m.Result = IntPtr.Zero; return; }
-            const int WM_TABLET_QUERYSYSTEMGESTURESTATUS = 0x02CC, disablePressAndHold = 0x1, disableFlicks = 0x10000;
-            if (m.Msg == WM_TABLET_QUERYSYSTEMGESTURESTATUS) { m.Result = (IntPtr)(disablePressAndHold | disableFlicks); return; }
+            if (m.Msg == 0x0240) { Touches(ref m); m.Result = IntPtr.Zero; return; } //WM_TOUCH
             base.WndProc(ref m);
         }
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) { picture?.Dispose(); watch.Dispose(); }
+            if (disposing) { picture?.Dispose(); watch.Dispose(); hold.Dispose(); }
             base.Dispose(disposing);
         }
     }
