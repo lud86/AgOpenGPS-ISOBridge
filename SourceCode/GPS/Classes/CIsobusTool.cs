@@ -81,8 +81,27 @@ namespace AgOpenGPS
 
         /// <summary>s of look ahead. A spreader says the time it takes itself; the longer of its two times holds the distance
         /// between its lines as well, which counts already.</summary>
-        public double LookAheadOn => SpreaderTime ?? mf.tool.lookAheadOnSetting;
-        public double LookAheadOff => SpreaderTime ?? mf.tool.lookAheadOffSetting;
+        public double LookAheadOn => SpreaderTime ?? ToolTimes?.On ?? mf.tool.lookAheadOnSetting;
+        public double LookAheadOff => SpreaderTime ?? ToolTimes?.Off ?? mf.tool.lookAheadOffSetting;
+
+        /// <summary>The times any other implement says (a sprayer): they take the place of the tool's settings while it is
+        /// connected. Two zeros are times that nobody has set.</summary>
+        public LiveGeometry.Times? ToolTimes
+        {
+            get
+            {
+                if (Service == null || !Service.InUse || Service.Behind != null) return null;
+                LiveGeometry.Times? said = Service.Delays;
+                if (said == null || said.Value.On + said.Value.Off <= 0) return null;
+                //the ground looked at runs from the closing time to the opening time: with a closing time beyond the other
+                //there would be none, and no section would ever open
+                return new LiveGeometry.Times { On = said.Value.On, Off = Math.Min(said.Value.On, said.Value.Off) };
+            }
+        }
+        /// <summary>The same for what is painted; a turn off delay set by hand would count on top of the implement's time.</summary>
+        public double PaintOn => ToolTimes?.On ?? mf.tool.lookAheadOnSetting;
+        public double PaintOff => ToolTimes?.Off ?? mf.tool.lookAheadOffSetting;
+        public double TurnOffDelay => ToolTimes != null ? 0 : mf.tool.turnOffDelay;
         public double? SpreaderTime => HasLines && Service.Delays != null ? Math.Min(Service.Delays.Value.On, Service.Delays.Value.Off) : (double?)null;
 
         public double OpeningLine(int section) => onLine[section];

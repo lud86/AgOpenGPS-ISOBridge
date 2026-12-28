@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Drawing;
+using System.IO;
 using System.Linq;
 using System.Windows.Forms;
 using AgLibrary.VirtualTerminal;
@@ -34,7 +35,12 @@ namespace AgOpenGPS.Controls
             Button btnLong = null;
             btnLong = MakeButton("Appui\r\nlong", 62, () => { View.IsLongNext = !View.IsLongNext; btnLong.BackColor = View.IsLongNext ? Color.DarkOrange : Color.Gainsboro; });
             btnLong.Font = new Font("Tahoma", 9F, FontStyle.Bold);
-            View.LongUsed += () => btnLong.BackColor = Color.Gainsboro;
+            View.LongUsed += key =>
+            {
+                btnLong.BackColor = Color.Gainsboro;
+                if (key != null && !View.LongKeys.Contains(key)) AskLater(key);
+            };
+            ReadLongKeys();
             buttons.Controls.Add(btnLong);
             buttons.Controls.Add(MakeButton("Joysticks", 88, terminal.ShowJoysticks));
             buttons.Controls.Add(MakeButton("Taille", 60, NextSize));
@@ -47,6 +53,31 @@ namespace AgOpenGPS.Controls
         }
 
         public TerminalView View { get; }
+
+        private static string LongKeysFile => Path.Combine(RegistrySettings.baseDirectory, "isobus-long-keys.txt");
+
+        private void ReadLongKeys()
+        {
+            try { if (File.Exists(LongKeysFile)) View.LongKeys.UnionWith(File.ReadAllLines(LongKeysFile)); }
+            catch (Exception e) when (e is IOException || e is UnauthorizedAccessException) { AgLibrary.Logging.Log.EventWriter("Terminal: " + e.Message); }
+        }
+
+        //after the key was held: shall a finger that stays do the same from now on?
+        private void AskLater(string key)
+        {
+            var timer = new Timer { Interval = 2600 };
+            timer.Tick += (s, e) =>
+            {
+                timer.Dispose();
+                if (IsDisposed || !Visible) return;
+                if (MessageBox.Show(FindForm(), "Retenir cette touche pour l'appui long ?\r\n\r\nEnsuite, un doigt laissé dessus suffira.\r\n\r\nRéponds Non pour une touche qui fait bouger la machine (rampe, repliage).",
+                    "Terminal ISOBUS", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
+                View.LongKeys.Add(key);
+                try { File.WriteAllLines(LongKeysFile, View.LongKeys); }
+                catch (Exception x) when (x is IOException || x is UnauthorizedAccessException) { AgLibrary.Logging.Log.EventWriter("Terminal: " + x.Message); }
+            };
+            timer.Start();
+        }
 
         private static Button MakeButton(string text, int width, Action click)
         {
