@@ -134,6 +134,32 @@ public:
 
 	std::shared_ptr<isobus::InternalControlFunction> controlFunction() const { return serverInternalControlFunction; }
 
+	// The operator's language and units (ISO 11783-7 language command), which implements ask the
+	// terminal for. Upstream's server makes the interface but never starts it: a request stayed
+	// without an answer, and an implement then shows its own default language.
+	void startLanguage() {
+		speak();
+		get_language_command_interface().initialize();
+	}
+	// Also before each step: a message of another terminal on the bus overwrites the interface's values.
+	void speak() {
+		using L = isobus::LanguageCommandInterface;
+		auto &l = get_language_command_interface();
+		if (l.get_language_code() != "fr") l.set_language_code("fr");
+		if (l.get_country_code() != "FR") l.set_country_code("FR");
+		l.set_commanded_decimal_symbol(L::DecimalSymbols::Comma);
+		l.set_commanded_time_format(L::TimeFormats::TwentyFourHour);
+		l.set_commanded_date_format(L::DateFormats::ddmmyyyy);
+		l.set_commanded_distance_units(L::DistanceUnits::Metric);
+		l.set_commanded_area_units(L::AreaUnits::Metric);
+		l.set_commanded_volume_units(L::VolumeUnits::Metric);
+		l.set_commanded_mass_units(L::MassUnits::Metric);
+		l.set_commanded_temperature_units(L::TemperatureUnits::Metric);
+		l.set_commanded_pressure_units(L::PressureUnits::Metric);
+		l.set_commanded_force_units(L::ForceUnits::Metric);
+		l.set_commanded_generic_units(L::UnitSystem::Metric);
+	}
+
 	bool get_is_enough_memory(std::uint32_t) const override { return true; }
 	VTVersion get_version() const override {
 		switch (config_.version) {
@@ -1160,6 +1186,7 @@ int32_t isoshim_vt_start(const isoshim_vt_config *configs, int32_t count, const 
 		server.terminal.reset(new Terminal(server.cf, i, c));
 		server.terminal->initialize();
 		server.terminal->listen();
+		server.terminal->startLanguage();
 		g_servers.push_back(std::move(server));
 	}
 	return 0;
@@ -1286,6 +1313,7 @@ void isoshim_step(void) {
 		std::lock_guard<std::mutex> lock(g_rxMutex);
 		in.swap(g_rx);
 	}
+	for (const auto &server : g_servers) server.terminal->speak();
 	for (const auto &frame : in)
 		if (frame.channel < g_channels) isobus::receive_can_message_frame_from_hardware(frame);
 
@@ -1298,6 +1326,7 @@ void isoshim_step(void) {
 		auto &server = g_servers[i];
 		if (!server.reported && server.cf->get_address_valid()) {
 			server.reported = true;
+			server.terminal->get_language_command_interface().send_language_command();
 			g_host.event(static_cast<std::int32_t>(i), ISOSHIM_SERVER_ADDRESS, server.cf->get_address(), 0);
 		}
 	}

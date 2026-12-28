@@ -58,6 +58,7 @@ namespace AgLibrary.VirtualTerminal
         public void Start(byte instance)
         {
             if (_thread != null) return;
+            Do(ForgetOtherLanguage);
             _stopping = false;
             Exception failed = null;
             using (var started = new ManualResetEventSlim())
@@ -251,6 +252,17 @@ namespace AgLibrary.VirtualTerminal
 
         // The implements' screens: FOLDER/NAME/LABEL.iop, both in hex. An implement whose store is refused starts over for ever.
         private string FolderOf(ulong name) => Path.Combine(_poolFolder, name.ToString("X16"));
+
+        // Screens kept from before the terminal said its language may be in another one: they are asked for again, once.
+        private void ForgetOtherLanguage()
+        {
+            const string language = "fr";
+            string mark = Path.Combine(_poolFolder, "language.txt");
+            if (File.Exists(mark) && File.ReadAllText(mark).Trim() == language) return;
+            Directory.CreateDirectory(_poolFolder);
+            foreach (string file in Directory.GetFiles(_poolFolder, "*.iop", SearchOption.AllDirectories)) File.Delete(file);
+            File.WriteAllText(mark, language);
+        }
 
         private string FileOf(ulong name, IntPtr label, int length)
         {

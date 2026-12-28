@@ -268,6 +268,23 @@ namespace AgLibrary.Tests.Isobus
             Assert.That(_host.Tools["ZA-TS"].Width, Is.EqualTo(36).Within(1e-9));
         }
 
+        // Ludovic's sprayer (Mueller SPRAYER-Controller MIDI 3): towed, though it says its coupling is of an unknown type.
+        [Test]
+        public void A_coupling_metres_ahead_of_the_axle_is_a_towed_implement()
+        {
+            var p = new Pool(9, "MESpritze_1");
+            int root = p.Element(1, "Appareil", 0);
+            p.Element(6, "Attelage 1", root, 157, 0, 134, 5150, 135, 0);
+            int boom = p.Element(2, "Rampe", root, 134, -2000, 135, 0, 70, 36000);
+            int left = -18000;
+            foreach (int w in new[] { 2500, 2500, 3000, 3000, 3000, 3000, 2000, 3000, 3000, 3000, 3000, 2500, 2500 }) { p.Element(4, "Section", boom, 70, w, 134, -2000, 135, left + w / 2); left += w; }
+            var l = Layout(p);
+            Assert.That(l.Usable, Is.True);
+            Assert.That(l.Mount, Is.EqualTo("trailing"));
+            Assert.That(new[] { l.Widths.Count, l.Width, l.TrailingHitch, l.ToolToPivot }, Is.EqualTo(new[] { 13, 36, 5.15, 2 }));
+            Assert.That(l.Notes, Does.Contain(ImplementLayout.NoteHitch));
+        }
+
         // What the ZA-TS sent on 26/12/2026, two fertilisers one after the other.
         private static readonly int[] Yara = { -15132, -16592, -17844, -18886, -19721, -20346, -20764, -20972 };
         private static readonly int[] Potash = { -8093, -9893, -11436, -12722, -13750, -14522, -15036, -15294 };

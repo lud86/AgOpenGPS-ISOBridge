@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
+using System.Runtime.InteropServices;
 using System.Windows.Forms;
 using AgLibrary.VirtualTerminal;
 using Newtonsoft.Json.Linq;
@@ -27,6 +28,7 @@ namespace AgOpenGPS.Controls
         private bool isDown, isDownButton;
         private ushort downId;
         private RectangleF downPlace;
+        private uint finger; //0: none
 
         public event Action<bool, ushort, KeyState> Key;
         public event Action<ushort> Field;
@@ -154,18 +156,23 @@ namespace AgOpenGPS.Controls
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
-            if (e.Button != MouseButtons.Left || screen == null || isDown) return;
-            if (pagerPlace.Contains(e.Location)) { page = (page + 1) % Pages; Redraw(); return; }
-            if (ackPlace.Contains(e.Location)) { Begin(false, AckKey, ackPlace); return; }
+            if (e.Button == MouseButtons.Left) Down(e.Location);
+        }
+
+        private void Down(Point at)
+        {
+            if (screen == null || isDown) return;
+            if (pagerPlace.Contains(at)) { page = (page + 1) % Pages; Redraw(); return; }
+            if (ackPlace.Contains(at)) { Begin(false, AckKey, ackPlace); return; }
             for (int i = 0; i < KeysShown; i++)
             {
-                if (keyPlaces[i].Contains(e.Location) && KeyAt(i) != null) { Begin(false, (ushort)KeyAt(i)["o"], keyPlaces[i]); return; }
+                if (keyPlaces[i].Contains(at) && KeyAt(i) != null) { Begin(false, (ushort)KeyAt(i)["o"], keyPlaces[i]); return; }
             }
-            if (!maskPlace.Contains(e.Location)) return;
+            if (!maskPlace.Contains(at)) return;
             float w = (float)screen["w"], h = (float)screen["h"], sx = maskPlace.Width / w, sy = maskPlace.Height / h;
-            JToken hit = TerminalPainter.Hit(screen["items"], (e.X - maskPlace.X) / sx, (e.Y - maskPlace.Y) / sy);
+            JToken hit = TerminalPainter.Hit(screen["items"], (at.X - maskPlace.X) / sx, (at.Y - maskPlace.Y) / sy);
             if (hit == null || !((bool?)hit["on"] ?? false)) return;
-            if ((string)hit["kind"] == "input") Field?.Invoke((ushort)hit["o"]);
+            if ((string)hit["kind"] == "input") BeginInvoke((Action)(() => Field?.Invoke((ushort)hit["o"])));
             else Begin(true, (ushort)hit["o"], new RectangleF(maskPlace.X + (float)hit["x"] * sx, maskPlace.Y + (float)hit["y"] * sy, (float)hit["w"] * sx, (float)hit["h"] * sy));
         }
 
@@ -173,7 +180,12 @@ namespace AgOpenGPS.Controls
         protected override void OnMouseMove(MouseEventArgs e)
         {
             base.OnMouseMove(e);
-            if (isDown && !downPlace.Contains(e.Location)) End(KeyState.Aborted);
+            Move(e.Location);
+        }
+
+        private void Move(Point at)
+        {
+            if (isDown && !downPlace.Contains(at)) End(KeyState.Aborted);
         }
 
         protected override void OnMouseUp(MouseEventArgs e)
@@ -210,9 +222,45 @@ namespace AgOpenGPS.Controls
             Invalidate();
         }
 
-        //a finger is a press at once: without this, Windows waits to see whether it is a long press (a right click)
+        [DllImport("user32.dll")] private static extern bool GetPointerType(uint pointer, out int type);
+
+        //A finger is a press at once and as long as it lasts. As a mouse, Windows would wait to see whether it is a long
+        //press and make that a right click: the implement would never hear of a key held.
+        private bool Finger(ref Message m)
+        {
+            const int WM_POINTERUPDATE = 0x0245, WM_POINTERDOWN = 0x0246, WM_POINTERUP = 0x0247, WM_POINTERCAPTURECHANGED = 0x024C;
+            const int touch = 2, pen = 3, primary = 0x2000, canceled = 0x8000, slack = 12;
+            if (m.Msg < WM_POINTERUPDATE || m.Msg > WM_POINTERCAPTURECHANGED) return false;
+            uint word = (uint)m.WParam.ToInt64(), pointer = word & 0xFFFF;
+            int flags = (int)(word >> 16);
+            if (m.Msg == WM_POINTERDOWN)
+            {
+                if (!GetPointerType(pointer, out int type) || type != touch && type != pen) return false;
+                if ((flags & primary) == 0 || finger != 0) return true; //a second finger
+                finger = pointer;
+                Down(PlaceOf(m.LParam));
+                if (isDown) downPlace.Inflate(slack, slack); //a finger rolls a little
+                return true;
+            }
+            if (finger == 0 || pointer != finger) return false;
+            switch (m.Msg)
+            {
+                case WM_POINTERUPDATE: Move(PlaceOf(m.LParam)); return true;
+                case WM_POINTERUP: finger = 0; End((flags & canceled) != 0 ? KeyState.Aborted : KeyState.Released); return true;
+                case WM_POINTERCAPTURECHANGED: finger = 0; End(KeyState.Aborted); return true;
+                default: return false;
+            }
+        }
+
+        private Point PlaceOf(IntPtr lParam)
+        {
+            int at = (int)lParam.ToInt64();
+            return PointToClient(new Point((short)(at & 0xFFFF), (short)(at >> 16)));
+        }
+
         protected override void WndProc(ref Message m)
         {
+            if (Finger(ref m)) { m.Result = IntPtr.Zero; return; }
             const int WM_TABLET_QUERYSYSTEMGESTURESTATUS = 0x02CC, disablePressAndHold = 0x1, disableFlicks = 0x10000;
             if (m.Msg == WM_TABLET_QUERYSYSTEMGESTURESTATUS) { m.Result = (IntPtr)(disablePressAndHold | disableFlicks); return; }
             base.WndProc(ref m);
