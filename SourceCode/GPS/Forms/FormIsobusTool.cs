@@ -126,8 +126,13 @@ namespace AgOpenGPS.Forms
             text += $"Essieu - attelage : {Math.Abs(mf.tool.hitchLength):0.00} m (Outil > Attelage)";
             if (mf.isobusTool.SpreaderTime != null) text += $"\r\nAnticipation donnée par l'épandeur : {mf.isobusTool.SpreaderTime:0.0} s";
             LiveGeometry.Times? times = mf.isobusTool.ToolTimes;
-            if (times != null) text += $"\r\nDélais donnés par l'outil, utilisés : ouverture {times.Value.On:0.0##} s, fermeture {times.Value.Off:0.0##} s"
-                + (service.Delays.Value.Off > times.Value.Off ? $" (l'outil dit {service.Delays.Value.Off:0.0##} s : pas plus que l'ouverture)" : "");
+            LiveGeometry.Times? said = mf.isobusTool.SaidTimes;
+            if (times != null && said != null)
+            {
+                text += $"\r\nDélais donnés par l'outil : ouverture {said.Value.On:0.0##} s, fermeture {said.Value.Off:0.0##} s";
+                if (times.Value.On != said.Value.On || times.Value.Off != said.Value.Off)
+                    text += $"\r\nUtilisés avec tes corrections : ouverture {times.Value.On:0.0##} s, fermeture {times.Value.Off:0.0##} s (jamais plus que l'ouverture)";
+            }
             lblState.Text = text;
 
             string warning = "";

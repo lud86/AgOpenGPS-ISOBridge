@@ -18,6 +18,7 @@ namespace AgOpenGPS.Properties
         public bool setTerminal_isOn = false;
         public bool setTerminal_isShown = false;
         public int setTerminal_number = 1;
+        public int setTerminal_mask = 480; //pixels across, as the implements are told
         public int setTerminal_share = 45; //% of the window at most
 
         // ===== WINDOW POSITIONS =====

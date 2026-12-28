@@ -970,8 +970,8 @@ namespace AgOpenGPS
                 for (int j = 0; j < tool.numOfSections; j++)
                 {
                     //only one first left point, the rest are all rights moved over to left
-                    isLeftIn = j == 0 || isobusTool.IsShifted ? bnd.IsPointInsideFenceArea(isobusTool.DecidingLeft(j)) : isRightIn;
-                    isRightIn = bnd.IsPointInsideFenceArea(isobusTool.DecidingRight(j));
+                    isLeftIn = j == 0 || isobusTool.IsShifted ? tool.IsEndInField(j, true) : isRightIn;
+                    isRightIn = tool.IsEndInField(j, false);
 
                     if (!tool.isSectionOffWhenOut)
                     {
@@ -1144,21 +1144,24 @@ namespace AgOpenGPS
 
                 totalPixel = 1;
                 tagged = 0;
+                int taggedColumns = 0;
 
                 for (int pos = start; pos <= end; pos++)
                 {
                     startHeight = isobusTool.ScanRow(j, tool.lookAheadDistanceOffPixelsLeft + (mOff * pos), rpHeight) * tool.rpWidth + pos;
                     endHeight = isobusTool.ScanRow(j, tool.lookAheadDistanceOnPixelsLeft + (mOn * pos), rpHeight) * tool.rpWidth + pos;
 
+                    int taggedBefore = tagged;
                     for (int a = startHeight; a <= endHeight; a += tool.rpWidth)
                     {
                         totalPixel++;
                         if (grnPixels[a] == 0) tagged++;
                     }
+                    if (tagged > taggedBefore) taggedColumns++;
                 }
 
                 //determine if meeting minimum coverage
-                section[j].isSectionRequiredOn = ((tagged * 100) / totalPixel > (100 - tool.CoverageFor(section[j].sectionOnRequest)));
+                section[j].isSectionRequiredOn = tool.IsGroundToWork(j, section[j].sectionOnRequest, tagged * 100 / totalPixel, taggedColumns, end - start + 1);
                 if (isobusTool.HasLines) section[j].isSectionRequiredOn = isobusTool.IsRequired(j, grnPixels, rpHeight);
 
                 //logic if in or out of boundaries or headland

@@ -48,6 +48,40 @@ namespace AgOpenGPS
         /// keep one off, so it closes on finished ground without lighting up again for every sliver.</summary>
         public int CoverageFor(bool isOn) => isOn ? Math.Max(closeCoverage, minCoverage) : minCoverage;
 
+        /// <summary>m that the outermost sections may overlap worked ground, and stick out of the field.</summary>
+        public double overlapTolerance, boundaryTolerance;
+
+        //the outermost sections of a tool in one line; never more than half of the section
+        private double ToleranceOf(int j, double tolerance) =>
+            !isSectionsNotZones || mf.isobusTool.HasLines || (j != 0 && j != numOfSections - 1) ? 0
+            : Math.Max(0, Math.Min(tolerance, mf.section[j].sectionWidth / 2));
+
+        /// <summary>Whether a section should work, by the ground in its look ahead: the % not worked yet, and how many of its
+        /// columns (10 cm each) hold some of that. An outermost section only changes for more than its tolerance.</summary>
+        public bool IsGroundToWork(int j, bool isOn, int unworkedPercent, int unworkedColumns, int columns)
+        {
+            bool isToWork = unworkedPercent > 100 - CoverageFor(isOn);
+            double tolerance = ToleranceOf(j, overlapTolerance);
+            if (tolerance <= 0 || isToWork == isOn) return isToWork;
+            double change = (isOn ? columns - unworkedColumns : unworkedColumns) * 0.1;
+            return change > tolerance + 0.001 ? isToWork : isOn;
+        }
+
+        /// <summary>An end of a section is in the field. The outer end of an outermost section may stick out by the
+        /// tolerance, but never into an inner boundary (a pond, a pylon).</summary>
+        public bool IsEndInField(int j, bool isLeft)
+        {
+            vec2 left = mf.isobusTool.DecidingLeft(j), right = mf.isobusTool.DecidingRight(j);
+            vec2 end = isLeft ? left : right, other = isLeft ? right : left;
+            if (mf.bnd.IsPointInsideFenceArea(end)) return true;
+            if (j != (isLeft ? 0 : numOfSections - 1)) return false;
+            double tolerance = ToleranceOf(j, boundaryTolerance);
+            if (tolerance <= 0) return false;
+            for (int i = 1; i < mf.bnd.bndList.Count; i++) if (mf.bnd.bndList[i].fenceLineEar.IsPointInPolygon(end)) return false;
+            double part = tolerance / mf.section[j].sectionWidth;
+            return mf.bnd.IsPointInsideFenceArea(new vec2(end.easting + (other.easting - end.easting) * part, end.northing + (other.northing - end.northing) * part));
+        }
+
         public bool isLeftSideInHeadland = true, isRightSideInHeadland = true, isSectionsNotZones;
 
         //read pixel values
@@ -103,6 +137,8 @@ namespace AgOpenGPS
 
             minCoverage = (int)Properties.ToolSettings.Default.setVehicle_minCoverage;
             closeCoverage = (int)Properties.ToolSettings.Default.setVehicle_closeCoverage;
+            overlapTolerance = Properties.ToolSettings.Default.setVehicle_overlapTolerance;
+            boundaryTolerance = Properties.ToolSettings.Default.setVehicle_boundaryTolerance;
             isMultiColoredSections = Properties.ToolSettings.Default.setColor_isMultiColorSections;
 
             secColors[0] = Properties.ToolSettings.Default.setColor_sec01.CheckColorFor255();
