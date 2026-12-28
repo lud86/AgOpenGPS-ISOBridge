@@ -671,6 +671,8 @@ namespace AgOpenGPS
                     tool.trailingToolToPivotLength = Properties.ToolSettings.Default.setTool_trailingToolToPivotLength;
                     tool.isToolRearFixed = Properties.ToolSettings.Default.setTool_isToolRearFixed;
                     tool.isToolTrailing = Properties.ToolSettings.Default.setTool_isToolTrailing;
+                    tool.isSteeredAxle = Properties.ToolSettings.Default.setTool_isSteeredAxle;
+                    tool.steeredAxleAngle = Properties.ToolSettings.Default.setTool_steeredAxleAngle;
                     tool.isToolTBT = Properties.ToolSettings.Default.setTool_isToolTBT;
                     tool.isToolFrontFixed = Properties.ToolSettings.Default.setTool_isToolFront;
                     tool.offset = Properties.ToolSettings.Default.setVehicle_toolOffset;
@@ -1827,6 +1829,7 @@ namespace AgOpenGPS
         }
         private void btnResetToolHeading_Click(object sender, EventArgs e)
         {
+            steeredAxle.Reset();
             tankPos.heading = fixHeading;
             tankPos.easting = hitchPos.easting + (Math.Sin(tankPos.heading) * (tool.tankTrailingHitchLength));
             tankPos.northing = hitchPos.northing + (Math.Cos(tankPos.heading) * (tool.tankTrailingHitchLength));

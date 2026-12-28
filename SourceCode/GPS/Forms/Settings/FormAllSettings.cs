@@ -192,6 +192,8 @@ namespace AgOpenGPS
 
             AddHeader(left, "── Tool Type");
             AddRow(left, "Is Trailing", tsDefault.setTool_isToolTrailing, ts.setTool_isToolTrailing);
+            AddRow(left, "Steered Axle", tsDefault.setTool_isSteeredAxle, ts.setTool_isSteeredAxle);
+            AddRow(left, "Steered Axle Angle", tsDefault.setTool_steeredAxleAngle, ts.setTool_steeredAxleAngle);
             AddRow(left, "Is Rear Fixed", tsDefault.setTool_isToolRearFixed, ts.setTool_isToolRearFixed);
             AddRow(left, "Is TBT", tsDefault.setTool_isToolTBT, ts.setTool_isToolTBT);
             AddRow(left, "Is Front", tsDefault.setTool_isToolFront, ts.setTool_isToolFront);

@@ -28,6 +28,10 @@ namespace AgOpenGPS
         public double lookAheadDistanceOffPixelsLeft, lookAheadDistanceOffPixelsRight;
 
         public bool isToolTrailing, isToolTBT;
+
+        //its axle follows the track of the tractor's rear axle; the most its wheels turn, degrees
+        public bool isSteeredAxle;
+        public double steeredAxleAngle;
         public bool isToolRearFixed, isToolFrontFixed;
 
         public bool isMultiColoredSections, isSectionOffWhenOut;
@@ -75,6 +79,8 @@ namespace AgOpenGPS
 
             isToolRearFixed = Properties.ToolSettings.Default.setTool_isToolRearFixed;
             isToolTrailing = Properties.ToolSettings.Default.setTool_isToolTrailing;
+            isSteeredAxle = Properties.ToolSettings.Default.setTool_isSteeredAxle;
+            steeredAxleAngle = Properties.ToolSettings.Default.setTool_steeredAxleAngle;
             isToolTBT = Properties.ToolSettings.Default.setTool_isToolTBT;
             isToolFrontFixed = Properties.ToolSettings.Default.setTool_isToolFront;
 

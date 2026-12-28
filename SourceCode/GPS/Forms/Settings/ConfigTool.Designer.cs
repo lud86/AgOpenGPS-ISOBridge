@@ -209,6 +209,60 @@ namespace AgOpenGPS
 
             nudTrailingHitchLength.Value = (int)(Math.Abs(Properties.ToolSettings.Default.setVehicle_toolTrailingHitchLength) * mf.m2InchOrCm);
             nudTankHitch.Value = (int)(Math.Abs(Properties.ToolSettings.Default.setVehicle_tankTrailingHitchLength) * mf.m2InchOrCm);
+            ShowSteeredAxle();
+        }
+
+        //Under the picture of a towed implement: an axle that steers itself into the track of the tractor's rear axle, and
+        //the most its wheels turn.
+        private CheckBox cboxSteeredAxle;
+        private Label lblSteeredAxle;
+        private NudlessNumericUpDown nudSteeredAxle;
+
+        private void ShowSteeredAxle()
+        {
+            Properties.ToolSettings saved = Properties.ToolSettings.Default;
+            if (cboxSteeredAxle == null)
+            {
+                cboxSteeredAxle = new CheckBox
+                {
+                    Appearance = Appearance.Button, FlatStyle = FlatStyle.Flat, TextAlign = System.Drawing.ContentAlignment.MiddleCenter,
+                    Font = new Font("Tahoma", 14F, FontStyle.Bold), ForeColor = Color.Black, BackColor = Color.Gainsboro, UseVisualStyleBackColor = false,
+                };
+                cboxSteeredAxle.FlatAppearance.CheckedBackColor = Color.LightGreen;
+                lblSteeredAxle = new Label { Text = "Angle maximum\r\ndes roues (°)", Font = new Font("Tahoma", 13F), ForeColor = Color.Black, BackColor = Color.Transparent, TextAlign = System.Drawing.ContentAlignment.MiddleRight };
+                nudSteeredAxle = new NudlessNumericUpDown
+                {
+                    Minimum = 0, Maximum = 60, InterceptArrowKeys = false, ReadOnly = true, BackColor = Color.AliceBlue, TextAlign = HorizontalAlignment.Center,
+                    Font = new Font("Tahoma", 24F, FontStyle.Bold),
+                };
+                nudSteeredAxle.Controls[0].Enabled = false;
+                cboxSteeredAxle.Click += (s, e) =>
+                {
+                    mf.tool.isSteeredAxle = Properties.ToolSettings.Default.setTool_isSteeredAxle = cboxSteeredAxle.Checked;
+                    Properties.ToolSettings.Default.Save();
+                    ShowSteeredAxle();
+                };
+                nudSteeredAxle.Click += (s, e) =>
+                {
+                    if (!nudSteeredAxle.ShowKeypad(this)) return;
+                    mf.tool.steeredAxleAngle = Properties.ToolSettings.Default.setTool_steeredAxleAngle = (double)nudSteeredAxle.Value;
+                    Properties.ToolSettings.Default.Save();
+                };
+                tabTHitch.Controls.AddRange(new Control[] { cboxSteeredAxle, lblSteeredAxle, nudSteeredAxle });
+                foreach (Control c in new Control[] { cboxSteeredAxle, lblSteeredAxle, nudSteeredAxle }) c.BringToFront();
+            }
+            int w = tabTHitch.ClientSize.Width, h = tabTHitch.ClientSize.Height, top = h * 84 / 100, high = h * 12 / 100;
+            cboxSteeredAxle.SetBounds(w * 5 / 100, top, w * 36 / 100, high);
+            lblSteeredAxle.SetBounds(w * 45 / 100, top, w * 25 / 100, high);
+            nudSteeredAxle.SetBounds(w * 73 / 100, top + (high - nudSteeredAxle.Height) / 2, w * 15 / 100, nudSteeredAxle.Height);
+
+            bool isTowed = mf.vehicle.VehicleConfig.Type != VehicleType.Harvester && saved.setTool_isToolTrailing && !saved.setTool_isToolTBT
+                && !saved.setTool_isToolFront && !saved.setTool_isToolRearFixed;
+            cboxSteeredAxle.Checked = saved.setTool_isSteeredAxle;
+            cboxSteeredAxle.Text = saved.setTool_isSteeredAxle ? "Essieu suiveur : oui" : "Essieu suiveur : non";
+            nudSteeredAxle.Value = (decimal)Math.Max(0, Math.Min(60, saved.setTool_steeredAxleAngle));
+            cboxSteeredAxle.Visible = isTowed;
+            lblSteeredAxle.Visible = nudSteeredAxle.Visible = isTowed && saved.setTool_isSteeredAxle;
         }
 
         private void tabTHitch_Leave(object sender, EventArgs e)
