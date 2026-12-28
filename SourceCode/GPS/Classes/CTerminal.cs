@@ -61,6 +61,10 @@ namespace AgOpenGPS
         /// <summary>1 to 32, as implements number terminals.</summary>
         public int Number => Settings.Default.setTerminal_number;
 
+        /// <summary>Pixels across, as the implements are told. One that has finer pictures sends those.</summary>
+        public static readonly int[] MaskSizes = { 480, 600, 720 };
+        public int MaskSize => MaskSizes.Contains(Settings.Default.setTerminal_mask) ? Settings.Default.setTerminal_mask : MaskSizes[0];
+
         #region Life
 
         /// <summary>Every 125 ms.</summary>
@@ -104,8 +108,9 @@ namespace AgOpenGPS
         }
 
         /// <summary>Off: AgISOVirtualTerminal or the tractor's own terminal does the job.</summary>
-        public void SetOn(bool isOn, int number)
+        public void SetOn(bool isOn, int number, int maskSize)
         {
+            Settings.Default.setTerminal_mask = maskSize;
             Settings.Default.setTerminal_isOn = isOn;
             if (number != Number) Settings.Default.setTerminal_address = 0; //another NAME: from the beginning
             Settings.Default.setTerminal_number = number;
@@ -120,7 +125,7 @@ namespace AgOpenGPS
             if (isRival || engine != null) return;
             if (string.IsNullOrEmpty(RegistrySettings.baseDirectory)) return;
             if (memory == null) memory = new AuxMemory(Path.Combine(RegistrySettings.baseDirectory, "isobus-joysticks.txt"));
-            var made = new TerminalEngine(Path.Combine(RegistrySettings.baseDirectory, "VtPools"), (id, data, length) => bridge?.Send(id, data, length));
+            var made = new TerminalEngine(Path.Combine(RegistrySettings.baseDirectory, MaskSize == MaskSizes[0] ? "VtPools" : "VtPools" + MaskSize), (id, data, length) => bridge?.Send(id, data, length)) { MaskSize = (ushort)MaskSize };
             made.Message += json => Heard(made, json);
             made.Image += (id, width, height, rgba) => Later(made, () => painter.AddImage(id, width, height, rgba));
             //implements ask the time every few seconds: that would push all else out of the log

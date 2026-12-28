@@ -84,18 +84,30 @@ namespace AgOpenGPS
         public double LookAheadOn => SpreaderTime ?? ToolTimes?.On ?? mf.tool.lookAheadOnSetting;
         public double LookAheadOff => SpreaderTime ?? ToolTimes?.Off ?? mf.tool.lookAheadOffSetting;
 
-        /// <summary>The times any other implement says (a sprayer): they take the place of the tool's settings while it is
-        /// connected. Two zeros are times that nobody has set.</summary>
-        public LiveGeometry.Times? ToolTimes
+        /// <summary>The times any other implement says (a sprayer). Two zeros are times that nobody has set.</summary>
+        public LiveGeometry.Times? SaidTimes
         {
             get
             {
                 if (Service == null || !Service.InUse || Service.Behind != null) return null;
                 LiveGeometry.Times? said = Service.Delays;
-                if (said == null || said.Value.On + said.Value.Off <= 0) return null;
+                return said == null || said.Value.On + said.Value.Off <= 0 ? null : said;
+            }
+        }
+
+        /// <summary>Those times with the operator's corrections: they take the place of the tool's settings while the
+        /// implement is connected.</summary>
+        public LiveGeometry.Times? ToolTimes
+        {
+            get
+            {
+                LiveGeometry.Times? said = SaidTimes;
+                if (said == null) return null;
+                double on = Math.Max(0, said.Value.On + ToolSettings.Default.setTool_isobusOnCorrection);
+                double off = Math.Max(0, said.Value.Off + ToolSettings.Default.setTool_isobusOffCorrection);
                 //the ground looked at runs from the closing time to the opening time: with a closing time beyond the other
                 //there would be none, and no section would ever open
-                return new LiveGeometry.Times { On = said.Value.On, Off = Math.Min(said.Value.On, said.Value.Off) };
+                return new LiveGeometry.Times { On = on, Off = Math.Min(on, off) };
             }
         }
         /// <summary>The same for what is painted; a turn off delay set by hand would count on top of the implement's time.</summary>

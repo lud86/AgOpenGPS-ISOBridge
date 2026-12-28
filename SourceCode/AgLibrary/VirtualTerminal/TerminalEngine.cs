@@ -55,6 +55,10 @@ namespace AgLibrary.VirtualTerminal
 
         public bool IsRunning => _thread != null;
 
+        /// <summary>The square that the implements are told they have for their screens, in pixels; set before Start. The
+        /// screens kept for one size don't fit another: each needs a folder of its own.</summary>
+        public ushort MaskSize { get; set; } = 480;
+
         /// <param name="instance">The terminal's number on the bus less one: 0 is terminal 1, the only one that assigns joysticks.</param>
         /// <param name="address">The one it had last time, which is tried first (ISO 11783-5 4.5.1); 0: the usual 38.</param>
         /// <exception cref="InvalidOperationException">With the reason: the library is missing, or refuses.</exception>
@@ -101,7 +105,8 @@ namespace AgLibrary.VirtualTerminal
             {
                 isoshim_set_log(log, 2);
                 // Its own identity number, so an implement can tell it from AgISOVirtualTerminal and AgOpenWeb.
-                var config = new Config { Identity = 686, Instance = instance, PreferredAddress = address, PhysicalKeys = 12, PacketsPerCts = 16 };
+                var config = new Config { Identity = 686, Instance = instance, PreferredAddress = address, PhysicalKeys = 12, PacketsPerCts = 16,
+                    MaskWidth = MaskSize, MaskHeight = MaskSize, KeyWidth = (byte)(MaskSize / 6), KeyHeight = (byte)(MaskSize / 6) };
                 int result = isoshim_vt_start(ref config, 1, ref host);
                 if (result != 0) throw new InvalidOperationException("The terminal didn't start (" + result + ")");
             }

@@ -24,16 +24,26 @@ namespace AgOpenGPS.Controls
             family = FontFamily.Families.FirstOrDefault(f => f.Name == "Consolas") ?? FontFamily.GenericMonospace;
         }
 
+        //the edge pixels again around each picture: smoothing looks beyond the edge, which would fade into the background
+        private const int Rim = 2;
+
         public void AddImage(uint id, int width, int height, byte[] rgba)
         {
-            var bgra = new byte[rgba.Length];
-            for (int i = 0; i + 3 < rgba.Length; i += 4)
+            if (width < 1 || height < 1 || rgba.Length < width * height * 4) return;
+            int across = width + 2 * Rim, down = height + 2 * Rim;
+            var bgra = new byte[across * down * 4];
+            for (int y = 0, i = 0; y < down; y++)
             {
-                bgra[i] = rgba[i + 2]; bgra[i + 1] = rgba[i + 1]; bgra[i + 2] = rgba[i]; bgra[i + 3] = rgba[i + 3];
+                int row = Math.Max(0, Math.Min(height - 1, y - Rim)) * width;
+                for (int x = 0; x < across; x++, i += 4)
+                {
+                    int from = (row + Math.Max(0, Math.Min(width - 1, x - Rim))) * 4;
+                    bgra[i] = rgba[from + 2]; bgra[i + 1] = rgba[from + 1]; bgra[i + 2] = rgba[from]; bgra[i + 3] = rgba[from + 3];
+                }
             }
-            var bitmap = new Bitmap(width, height, PixelFormat.Format32bppArgb);
-            BitmapData bits = bitmap.LockBits(new Rectangle(0, 0, width, height), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
-            for (int y = 0; y < height; y++) Marshal.Copy(bgra, y * width * 4, bits.Scan0 + y * bits.Stride, width * 4);
+            var bitmap = new Bitmap(across, down, PixelFormat.Format32bppArgb);
+            BitmapData bits = bitmap.LockBits(new Rectangle(0, 0, across, down), ImageLockMode.WriteOnly, PixelFormat.Format32bppArgb);
+            for (int y = 0; y < down; y++) Marshal.Copy(bgra, y * across * 4, bits.Scan0 + y * bits.Stride, across * 4);
             bitmap.UnlockBits(bits);
             if (images.TryGetValue(id, out Bitmap had)) had.Dispose();
             images[id] = bitmap;
@@ -104,7 +114,7 @@ namespace AgOpenGPS.Controls
 
         private Brush FillOf(JToken it)
         {
-            if (it["pat"] != null) return images.TryGetValue((uint)it["pat"], out Bitmap pattern) ? new TextureBrush(pattern, WrapMode.Tile) : null;
+            if (it["pat"] != null) return images.TryGetValue((uint)it["pat"], out Bitmap pattern) ? new TextureBrush(pattern, WrapMode.Tile, new RectangleF(Rim, Rim, pattern.Width - 2 * Rim, pattern.Height - 2 * Rim)) : null;
             var fill = (string)it["fill"];
             return fill == null ? null : new SolidBrush(ColorOf(fill, Color.Black));
         }
@@ -165,10 +175,8 @@ namespace AgOpenGPS.Controls
 
                 case "image":
                     if (!images.TryGetValue((uint)it["img"], out Bitmap image)) break;
-                    //sharp when enlarged, smooth when made smaller
-                    float scale = g.Transform.Elements[0] * r.Width / image.Width;
-                    g.InterpolationMode = scale >= 1.5f ? InterpolationMode.NearestNeighbor : InterpolationMode.HighQualityBilinear;
-                    g.DrawImage(image, r, new RectangleF(0, 0, image.Width, image.Height), GraphicsUnit.Pixel);
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.DrawImage(image, r, new RectangleF(Rim, Rim, image.Width - 2 * Rim, image.Height - 2 * Rim), GraphicsUnit.Pixel);
                     break;
 
                 case "hit":

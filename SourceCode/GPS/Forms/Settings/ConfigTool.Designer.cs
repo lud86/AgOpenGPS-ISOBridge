@@ -317,7 +317,9 @@ namespace AgOpenGPS
         }
 
         //The times that a connected implement says take the place of the settings here: show those, and where to change them.
-        private Label lblToolTimes;
+        private Label lblToolTimes, lblUsedTimes;
+        private NudlessNumericUpDown nudOnCorrection, nudOffCorrection;
+        private readonly System.Collections.Generic.List<Control> corrections = new System.Collections.Generic.List<Control>();
         private Timer toolTimesTimer;
 
         private void ShowToolTimes()
@@ -327,19 +329,25 @@ namespace AgOpenGPS
                 lblToolTimes = new Label { Font = new Font("Tahoma", 12F, FontStyle.Bold), ForeColor = Color.Black, BackColor = Color.Orange, TextAlign = System.Drawing.ContentAlignment.MiddleCenter };
                 tabTSettings.Controls.Add(lblToolTimes);
                 lblToolTimes.BringToFront();
+                MakeCorrections();
                 toolTimesTimer = new Timer { Interval = 1000 };
                 toolTimesTimer.Tick += (s, e) => { if (tabTSettings.Visible) ShowToolTimes(); else toolTimesTimer.Stop(); };
                 Disposed += (s, e) => toolTimesTimer.Dispose();
             }
             lblToolTimes.SetBounds(tabTSettings.ClientSize.Width / 20, labelLookAheadTiming.Bottom + 2, tabTSettings.ClientSize.Width * 9 / 10, Math.Max(48, pictureBox3.Top - labelLookAheadTiming.Bottom - 6));
 
-            AgLibrary.Isobus.LiveGeometry.Times? times = mf.isobusTool.ToolTimes;
+            AgLibrary.Isobus.LiveGeometry.Times? times = mf.isobusTool.SaidTimes, used = mf.isobusTool.ToolTimes;
             bool wasGiven = !nudLookAhead.Enabled;
             nudLookAhead.Enabled = nudLookAheadOff.Enabled = nudTurnOffDelay.Enabled = times == null;
             lblToolTimes.Visible = times != null;
-            if (times != null)
+            //the turn off delay isn't used then: the corrections take its place
+            pictureBox18.Visible = nudTurnOffDelay.Visible = labelDelayTime.Visible = times == null;
+            foreach (Control c in corrections) c.Visible = times != null;
+            if (times != null && used != null)
             {
-                lblToolTimes.Text = $"Réglés dans l'outil : ouverture {times.Value.On:0.0##} s, fermeture {times.Value.Off:0.0##} s.\r\nChange-les sur son écran (VT).";
+                lblUsedTimes.Text = $"Utilisés :\r\nouverture {used.Value.On:0.0##} s, fermeture {used.Value.Off:0.0##} s"
+                    + (times.Value.Off + Properties.ToolSettings.Default.setTool_isobusOffCorrection > used.Value.On + 0.0001 ? "\r\n(pas plus que l'ouverture)" : "");
+                lblToolTimes.Text = $"Donnés par l'outil : ouverture {times.Value.On:0.0##} s, fermeture {times.Value.Off:0.0##} s.\r\nCorrige-les à droite, ou change-les sur son écran (VT).";
                 Show(nudLookAhead, times.Value.On);
                 Show(nudLookAheadOff, times.Value.Off);
                 Show(nudTurnOffDelay, 0);
@@ -353,6 +361,54 @@ namespace AgOpenGPS
             toolTimesTimer.Start();
 
             void Show(NudlessNumericUpDown nud, double value) => nud.Value = Math.Max(nud.Minimum, Math.Min(nud.Maximum, (decimal)value));
+        }
+
+        //ms on top of the implement's own times, saved with the tool; nothing is sent to the implement.
+        private void MakeCorrections()
+        {
+            Rectangle at = nudTurnOffDelay.Bounds, column = pictureBox18.Bounds;
+            int line = at.Height * 7 / 10, y = column.Top + line * 3 / 2;
+            nudOnCorrection = Field("nudOnCorrection", "Correction ouverture (ms)", v => Properties.ToolSettings.Default.setTool_isobusOnCorrection = v);
+            nudOffCorrection = Field("nudOffCorrection", "Correction fermeture (ms)", v => Properties.ToolSettings.Default.setTool_isobusOffCorrection = v);
+            Text("Ça agit trop tard : augmente.\r\nTrop tôt : diminue (négatif possible).", line * 2);
+            lblUsedTimes = Text("", line * 2);
+            nudOnCorrection.Value = Ms(Properties.ToolSettings.Default.setTool_isobusOnCorrection);
+            nudOffCorrection.Value = Ms(Properties.ToolSettings.Default.setTool_isobusOffCorrection);
+
+            decimal Ms(double seconds) => Math.Max(-2000, Math.Min(2000, (decimal)Math.Round(seconds * 1000)));
+
+            Label Text(string text, int height)
+            {
+                var label = new Label { Text = text, Font = new Font("Tahoma", 12F), ForeColor = Color.Black, BackColor = Color.Transparent, TextAlign = System.Drawing.ContentAlignment.MiddleCenter, Anchor = nudTurnOffDelay.Anchor };
+                label.SetBounds(column.Left, y, column.Width, height);
+                y += height;
+                tabTSettings.Controls.Add(label);
+                corrections.Add(label);
+                return label;
+            }
+
+            NudlessNumericUpDown Field(string name, string text, Action<double> save)
+            {
+                Text(text, line);
+                var nud = new NudlessNumericUpDown
+                {
+                    Name = name, Minimum = -2000, Maximum = 2000, InterceptArrowKeys = false, ReadOnly = true, BackColor = nudTurnOffDelay.BackColor,
+                    TextAlign = HorizontalAlignment.Center, Font = nudTurnOffDelay.Font, Anchor = nudTurnOffDelay.Anchor,
+                };
+                nud.Controls[0].Enabled = false;
+                nud.SetBounds(at.Left, y, at.Width, at.Height);
+                y += at.Height + line / 2;
+                nud.Click += (s, e) =>
+                {
+                    if (!nud.ShowKeypad(this)) return;
+                    save((double)nud.Value / 1000);
+                    Properties.ToolSettings.Default.Save();
+                    ShowToolTimes();
+                };
+                tabTSettings.Controls.Add(nud);
+                corrections.Add(nud);
+                return nud;
+            }
         }
 
         private void tabTSettings_Leave(object sender, EventArgs e)
@@ -704,6 +760,7 @@ namespace AgOpenGPS
 
             nudMinCoverage.Value = (decimal)Properties.ToolSettings.Default.setVehicle_minCoverage;
             ShowCloseCoverage();
+            ShowTolerances();
 
             if (mf.tool.isSectionsNotZones)
             {
@@ -1373,6 +1430,60 @@ namespace AgOpenGPS
 
             //a spreader with an opening and a closing line decides by those
             nudCloseCoverage.Visible = lblOpenCoverage.Visible = lblCloseCoverage.Visible = !mf.isobusTool.HasLines;
+        }
+
+        //How far the outermost sections may overlap worked ground and stick out of the field, in the free corner on the left.
+        private NudlessNumericUpDown nudOverlapTolerance, nudFenceTolerance;
+        private Label lblTolerance, lblOverlapTolerance, lblFenceTolerance;
+
+        private void ShowTolerances()
+        {
+            if (nudOverlapTolerance == null)
+            {
+                Rectangle row = nudDefaultSectionWidth.Bounds;
+                int left = cboxIsUnique.Left / 4, space = row.Left - left, width = space * 42 / 100;
+                nudOverlapTolerance = Field("nudOverlapTolerance", left, v => Properties.ToolSettings.Default.setVehicle_overlapTolerance = mf.tool.overlapTolerance = v);
+                nudFenceTolerance = Field("nudFenceTolerance", left + space / 2, v => Properties.ToolSettings.Default.setVehicle_boundaryTolerance = mf.tool.boundaryTolerance = v);
+                nudFenceTolerance.Click += (s, e) => { if (nudFenceTolerance.Value > 0) mf.TimedMessageBox(4000, "Limite de champ", "Le tronçon du bout peut pulvériser au-delà de la limite, jusqu'à cette distance."); };
+                lblTolerance = Text("", left, row.Top - row.Height * 2 / 3, space, row.Height * 2 / 3);
+                lblOverlapTolerance = Text("déjà traité", left, row.Bottom + 2, space / 2, row.Height / 2);
+                lblFenceTolerance = Text("limite champ", left + space / 2, row.Bottom + 2, space / 2, row.Height / 2);
+
+                Label Text(string text, int x, int y, int w, int h)
+                {
+                    var label = new Label { Text = text, Font = new Font("Tahoma", 12F), ForeColor = Color.Black, BackColor = Color.Transparent, TextAlign = System.Drawing.ContentAlignment.TopCenter, Anchor = nudDefaultSectionWidth.Anchor };
+                    label.SetBounds(x, y, w, h);
+                    tabTSections.Controls.Add(label);
+                    return label;
+                }
+
+                NudlessNumericUpDown Field(string name, int x, Action<double> save)
+                {
+                    var nud = new NudlessNumericUpDown
+                    {
+                        Name = name, Minimum = 0, InterceptArrowKeys = false, ReadOnly = true, BackColor = nudDefaultSectionWidth.BackColor,
+                        TextAlign = HorizontalAlignment.Center, Font = nudDefaultSectionWidth.Font, Anchor = nudDefaultSectionWidth.Anchor,
+                    };
+                    nud.Controls[0].Enabled = false;
+                    nud.SetBounds(x + (space / 2 - width) / 2, row.Top, width, row.Height);
+                    nud.Click += (s, e) => { if (nud.ShowKeypad(this)) save((double)nud.Value * mf.inchOrCm2m); };
+                    tabTSections.Controls.Add(nud);
+                    return nud;
+                }
+            }
+
+            //zones, and a spreader with two lines, have no outermost section to give way
+            bool isUsed = mf.tool.isSectionsNotZones && !mf.isobusTool.HasLines;
+            foreach (Control c in new Control[] { nudOverlapTolerance, nudFenceTolerance, lblTolerance, lblOverlapTolerance, lblFenceTolerance }) c.Visible = isUsed;
+            if (!isUsed) return;
+
+            double half = Math.Min(mf.section[0].sectionWidth, mf.section[mf.tool.numOfSections - 1].sectionWidth) / 2;
+            lblTolerance.Text = "Tolérance des bouts" + (mf.isMetric ? " (cm)" : " (in)");
+            nudOverlapTolerance.Maximum = nudFenceTolerance.Maximum = Math.Max(0, (decimal)Math.Floor(half * mf.m2InchOrCm + 0.001));
+            nudOverlapTolerance.Value = Shown(mf.tool.overlapTolerance);
+            nudFenceTolerance.Value = Shown(mf.tool.boundaryTolerance);
+
+            decimal Shown(double m) => Math.Max(0, Math.Min(nudOverlapTolerance.Maximum, (decimal)Math.Round(m * mf.m2InchOrCm)));
         }
 
         private void nudMinCoverage_Click(object sender, EventArgs e)
