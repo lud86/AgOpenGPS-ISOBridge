@@ -1020,6 +1020,9 @@ namespace AgOpenGPS
                 }
             }
 
+            panelSim.Left = oglMain.Left;
+            panelSim.Width = oglMain.Width;
+
             PanelSizeRightAndBottom();
 
             if (tool.isSectionsNotZones)
