@@ -29,6 +29,8 @@ namespace AgLibrary.VirtualTerminal
         public event Action<string> Message;
         /// <summary>A picture, once, before the first screen that uses it: id, width, height, RGBA rows.</summary>
         public event Action<uint, int, int, byte[]> Image;
+        /// <summary>The terminal has its address on the bus, or another than before.</summary>
+        public event Action<byte> Claimed;
         /// <summary>The engine's warnings and errors.</summary>
         public event Action<string> Log;
 
@@ -54,8 +56,9 @@ namespace AgLibrary.VirtualTerminal
         public bool IsRunning => _thread != null;
 
         /// <param name="instance">The terminal's number on the bus less one: 0 is terminal 1, the only one that assigns joysticks.</param>
+        /// <param name="address">The one it had last time, which is tried first (ISO 11783-5 4.5.1); 0: the usual 38.</param>
         /// <exception cref="InvalidOperationException">With the reason: the library is missing, or refuses.</exception>
-        public void Start(byte instance)
+        public void Start(byte instance, byte address = 0)
         {
             if (_thread != null) return;
             Do(ForgetOtherLanguage);
@@ -63,7 +66,7 @@ namespace AgLibrary.VirtualTerminal
             Exception failed = null;
             using (var started = new ManualResetEventSlim())
             {
-                var thread = new Thread(() => Run(instance, e => { failed = e; started.Set(); })) { IsBackground = true, Name = "VirtualTerminal" };
+                var thread = new Thread(() => Run(instance, address, e => { failed = e; started.Set(); })) { IsBackground = true, Name = "VirtualTerminal" };
                 _thread = thread;
                 thread.Start();
                 started.Wait();
@@ -85,12 +88,12 @@ namespace AgLibrary.VirtualTerminal
             _thread = null;
         }
 
-        private void Run(byte instance, Action<Exception> started)
+        private void Run(byte instance, byte address, Action<Exception> started)
         {
             // The native side keeps these pointers until it is stopped.
             var host = new Host
             {
-                Send = OnSend, Event = (t, kind, a, b) => { }, Message = OnMessage, Image = OnImage,
+                Send = OnSend, Event = OnEvent, Message = OnMessage, Image = OnImage,
                 Save = OnSave, Load = OnLoad, List = OnList, Remove = OnRemove,
             };
             LogFn log = OnLog;
@@ -98,7 +101,7 @@ namespace AgLibrary.VirtualTerminal
             {
                 isoshim_set_log(log, 2);
                 // Its own identity number, so an implement can tell it from AgISOVirtualTerminal and AgOpenWeb.
-                var config = new Config { Identity = 686, Instance = instance, PhysicalKeys = 12, PacketsPerCts = 16 };
+                var config = new Config { Identity = 686, Instance = instance, PreferredAddress = address, PhysicalKeys = 12, PacketsPerCts = 16 };
                 int result = isoshim_vt_start(ref config, 1, ref host);
                 if (result != 0) throw new InvalidOperationException("The terminal didn't start (" + result + ")");
             }
@@ -119,6 +122,13 @@ namespace AgLibrary.VirtualTerminal
             isoshim_set_log(null, 0);
             GC.KeepAlive(host);
             GC.KeepAlive(log);
+        }
+
+        private const int ServerAddress = 1; // of isoshim.h's events
+
+        private void OnEvent(int terminal, int kind, int a, int b)
+        {
+            if (kind == ServerAddress) Do(() => Claimed?.Invoke((byte)a));
         }
 
         private void Do(Action call)

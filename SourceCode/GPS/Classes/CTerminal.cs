@@ -38,6 +38,7 @@ namespace AgOpenGPS
         private string failure = "";
         private int ticks;
         private JObject screen, workingSets;
+        private string refusal = ""; //why the last screen was refused, while none is shown
         private List<JToken> alarms = new List<JToken>();
         private Form entry;
         private int entryId = -1;
@@ -106,6 +107,7 @@ namespace AgOpenGPS
         public void SetOn(bool isOn, int number)
         {
             Settings.Default.setTerminal_isOn = isOn;
+            if (number != Number) Settings.Default.setTerminal_address = 0; //another NAME: from the beginning
             Settings.Default.setTerminal_number = number;
             Settings.Default.Save();
             Stop();
@@ -123,9 +125,17 @@ namespace AgOpenGPS
             made.Image += (id, width, height, rgba) => Later(made, () => painter.AddImage(id, width, height, rgba));
             //implements ask the time every few seconds: that would push all else out of the log
             made.Log += text => { if (!text.Contains("NACK-ing PGN request")) Log.EventWriter("Terminal: " + text); };
+            made.Claimed += at => Later(made, () =>
+            {
+                Log.EventWriter("Terminal: address " + at);
+                if (at == Settings.Default.setTerminal_address) return;
+                Settings.Default.setTerminal_address = at;
+                Settings.Default.Save();
+            });
+            int last = Settings.Default.setTerminal_address;
             try
             {
-                made.Start((byte)(Number - 1));
+                made.Start((byte)(Number - 1), (byte)(last > 0 && last < 248 ? last : 0));
             }
             catch (InvalidOperationException e)
             {
@@ -160,7 +170,8 @@ namespace AgOpenGPS
             bridge?.Dispose();
             bridge = null;
             isLinked = false;
-            screen = null; workingSets = null; Aux = null;
+            screen = null; workingSets = null; Aux = null; refusal = "";
+            Panel.ShowNotice("", false);
             alarms.Clear();
             Panel.View.Screen = null;
             AuxChanged?.Invoke();
@@ -202,6 +213,7 @@ namespace AgOpenGPS
             {
                 case "screen":
                     screen = (string)m["ws"] == null || (string)m["kind"] == null ? null : m;
+                    if (screen != null) refusal = "";
                     Panel.View.Screen = screen;
                     break;
 
@@ -221,6 +233,8 @@ namespace AgOpenGPS
                         if (!IsShown) Show(true);
                     }
                     break;
+
+                case "notice": Tell(m); break;
 
                 case "edit": Edit(m); break;
 
@@ -242,6 +256,15 @@ namespace AgOpenGPS
             ShowState();
         }
 
+        private void Tell(JObject m)
+        {
+            string what = (string)m["what"], tool = mf.isobusTool?.Service?.ToolOf(AuxMemory.Name(m["ws"]));
+            string text = TerminalNotice.Text(what, tool ?? "L'outil à l'adresse " + (int)m["address"], (int)m["errors"], (int)m["pool"], (int)m["object"]);
+            Log.EventWriter("Terminal: " + text + " [" + m["ws"] + " " + m["errors"] + " " + m["pool"] + " " + m["object"] + " " + m["parent"] + "]");
+            if (what == "rejected") refusal = text;
+            if (what != "rejected" || screen != null) Panel.ShowNotice(text, what == "rejected"); //else it is in the middle, for want of a screen
+        }
+
         /// <summary>The implements (and joysticks) with screens of their own.</summary>
         public List<JToken> Implements => workingSets == null ? new List<JToken>() : workingSets["list"].Where(w => (bool?)w["selectable"] != false).ToList();
 
@@ -257,6 +280,7 @@ namespace AgOpenGPS
                 if (bridge != null && bridge.IsFull) return "Le boîtier a déjà quatre programmes reliés.";
                 if (!isLinked) return "Pas de réponse du boîtier (" + address + ").";
                 if (screen != null) return "";
+                if (refusal != "") return refusal;
                 JToken loading = workingSets?["list"].FirstOrDefault(w => (string)w["state"] != "ready");
                 if (loading == null) return "Aucun outil sur ce terminal (n° " + Number + ").";
                 return (string)loading["state"] == "failed" ? "Les écrans de l'outil n'ont pas pu être lus."

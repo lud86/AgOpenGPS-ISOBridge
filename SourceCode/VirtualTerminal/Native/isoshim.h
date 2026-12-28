@@ -97,7 +97,7 @@ typedef struct isoshim_vt_config {
 
 #define ISOSHIM_MAX_TERMINALS 4
 
-ISOSHIM_API int32_t isoshim_version(void); // 7
+ISOSHIM_API int32_t isoshim_version(void); // 8
 // count terminals, configs[0] .. configs[count - 1]. 0: started. -1: bad arguments (count outside 1
 // to ISOSHIM_MAX_TERMINALS, two with the same NAME), -2: already running.
 ISOSHIM_API int32_t isoshim_vt_start(const isoshim_vt_config *configs, int32_t count, const isoshim_host *host);

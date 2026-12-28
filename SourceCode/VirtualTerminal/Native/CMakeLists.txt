@@ -16,7 +16,7 @@ set(CMAKE_CXX_VISIBILITY_PRESET hidden)
 # AgIsoStack++ at a pinned upstream commit, fetched at configure time. The pin follows upstream
 # HEAD: move it, then run the self-test on every platform (README.md). ISOSHIM_STACK_DIR builds
 # against a local checkout instead. Not a cache variable, so a build directory follows the pin.
-set(AGISOSTACK_GIT_TAG "d29e670580ddd4271fdda55e59e02d79513e5af7")  # upstream HEAD of 2026-11-18, with #932, #946 and #952
+set(AGISOSTACK_GIT_TAG "7518c62923f8c50c0eab045ce35b8e454d04ac15")  # 2026-12-22, the one AgISOVirtualTerminal 1.9.0 is built on
 set(ISOSHIM_STACK_DIR "" CACHE PATH "Local AgIsoStack++ source tree to use instead of the pin")
 
 set(BUILD_EXAMPLES OFF)

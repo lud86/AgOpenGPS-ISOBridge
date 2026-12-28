@@ -8,10 +8,13 @@
 #include "render.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <ctime>
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <set>
@@ -21,6 +24,7 @@
 #include "isobus/isobus/can_network_manager.hpp"
 #include "isobus/isobus/can_partnered_control_function.hpp"
 #include "isobus/isobus/can_stack_logger.hpp"
+#include "isobus/isobus/isobus_time_date_interface.hpp"
 #include "isobus/isobus/isobus_virtual_terminal_client.hpp"
 #include "isobus/isobus/isobus_virtual_terminal_objects.hpp"
 #include "isobus/isobus/isobus_virtual_terminal_server.hpp"
@@ -116,20 +120,17 @@ public:
 	// (AgIsoStack++ #805, fixing #802).
 	~Terminal() {
 		const auto pgn = static_cast<std::uint32_t>(isobus::CANLibParameterGroupNumber::ECUtoVirtualTerminal);
-		isobus::CANNetworkManager::CANNetwork.remove_any_control_function_parameter_group_number_callback(pgn, onImplementMessage, this);
 		isobus::CANNetworkManager::CANNetwork.remove_any_control_function_parameter_group_number_callback(pgn, onAddressed, this);
 	}
 
 	// After the base class's own initialize. Upstream's server takes every implement message sent
 	// to any of the process's own control functions, so with two terminals each would also answer
 	// the other's implements (and take them on): it hears only its own, and those sent to everyone
-	// (gap 11). Then a second listener for the one upstream does not handle (Identify VT from an
-	// implement not connected, gap 12).
+	// (gap 11).
 	void listen() {
 		const auto pgn = static_cast<std::uint32_t>(isobus::CANLibParameterGroupNumber::ECUtoVirtualTerminal);
 		isobus::CANNetworkManager::CANNetwork.remove_any_control_function_parameter_group_number_callback(pgn, store_rx_message, this);
 		isobus::CANNetworkManager::CANNetwork.add_any_control_function_parameter_group_number_callback(pgn, onAddressed, this);
-		isobus::CANNetworkManager::CANNetwork.add_any_control_function_parameter_group_number_callback(pgn, onImplementMessage, this);
 	}
 
 	std::shared_ptr<isobus::InternalControlFunction> controlFunction() const { return serverInternalControlFunction; }
@@ -178,12 +179,35 @@ public:
 	std::uint16_t get_data_mask_area_size_y_pixels() const override { return config_.mask_height; }
 	std::uint8_t get_supported_small_fonts_bitfield() const override { return config_.small_fonts; }
 	std::uint8_t get_supported_large_fonts_bitfield() const override { return config_.large_fonts; }
-	void suspend_working_set(std::shared_ptr<WorkingSet>) override {}
-	SupportedWideCharsErrorCode get_supported_wide_chars(std::uint8_t, std::uint16_t, std::uint16_t, std::uint8_t &ranges,
-	                                                     std::vector<std::uint8_t> &) override {
-		ranges = 0;
-		return SupportedWideCharsErrorCode::AnyOtherError;
+	// The stack refused a pool, or deleted one whose screen lacks an object: the operator is told why.
+	void suspend_working_set(std::shared_ptr<WorkingSet> ws, std::uint8_t errors, std::uint16_t parent, std::uint16_t object, std::uint8_t poolErrors) override {
+		listChanged_ = true;
+		notice("rejected", ws, errors, object, parent, poolErrors);
 	}
+	// The characters every terminal of version 4 and later has (ISO 11783-6:2018 table K.8).
+	SupportedWideCharsErrorCode get_supported_wide_chars(std::uint8_t plane, std::uint16_t first, std::uint16_t last, std::uint8_t &ranges,
+	                                                     std::vector<std::uint8_t> &out) override {
+		static constexpr std::uint16_t All[][2] = { { 0x0020, 0x007E }, { 0x00A0, 0x017E }, { 0x02C6, 0x02C7 }, { 0x02C9, 0x02C9 }, { 0x02D8, 0x02DD },
+			{ 0x037E, 0x037E }, { 0x0384, 0x038A }, { 0x038C, 0x038C }, { 0x038E, 0x03A1 }, { 0x03A3, 0x03CE }, { 0x0401, 0x040C }, { 0x040E, 0x044F },
+			{ 0x0451, 0x045C }, { 0x045E, 0x045F }, { 0x20AC, 0x20AC } };
+		ranges = 0;
+		if (plane > 16) return SupportedWideCharsErrorCode::ErrorInCodePlane;
+		if (first > last) return SupportedWideCharsErrorCode::AnyOtherError;
+		if (plane == 0)
+			for (const auto &range : All) {
+				const std::uint16_t from = std::max(range[0], first), to = std::min(range[1], last);
+				if (from > to) continue;
+				for (const std::uint16_t c : { from, to }) {
+					out.push_back(static_cast<std::uint8_t>(c));
+					out.push_back(static_cast<std::uint8_t>(c >> 8));
+				}
+				++ranges;
+			}
+		return static_cast<SupportedWideCharsErrorCode>(0);
+	}
+	// Identify VT, from any implement, connected or not (the stack answers it): the host shows the terminal's number for
+	// about 3 s, so the operator can pick a terminal in the implement's own settings.
+	void identify_vt() override { message("{\"type\":\"identify\"}"); }
 	std::vector<std::uint8_t> get_supported_objects() const override {
 		std::vector<std::uint8_t> all;
 		for (int i = 0; i <= 48; ++i) all.push_back(static_cast<std::uint8_t>(i));
@@ -244,6 +268,10 @@ public:
 		listChanged_ = true;
 		renderer_.forget(ws.get());
 		if (ws == openWs_) setOpen(ws, isobus::NULL_OBJECT_ID); // the host's editor closes
+		// Without a pool (the implement has deleted its own) this is an orderly goodbye
+		if (workingSetObject(ws)) notice("lost", ws);
+		else if (transfers_.count(ws.get()) && !transfers_[ws.get()].told) notice("stopped", ws);
+		transfers_.erase(ws.get());
 		g_host.event(index_, ISOSHIM_WS_SHUTDOWN, static_cast<int32_t>(reason), addressOf(ws));
 	}
 
@@ -263,6 +291,7 @@ public:
 		flushOutbox();
 		stepAux();
 		followActive();
+		watchTransfers();
 		reportWorkingSets();
 		reportAlarms();
 		if (dirty_) {
@@ -505,7 +534,6 @@ private:
 		auto *self = static_cast<Terminal *>(parent);
 		const auto to = m.get_destination_control_function();
 		if (to != nullptr && to != self->serverInternalControlFunction) return;
-		if (m.get_data_length() > 0 && m.get_uint8_at(0) == static_cast<std::uint8_t>(Function::IdentifyVTMessage)) return; // ours
 		if (self->auxMessage(m)) return;
 		store_rx_message(m, self); // into upstream's queue, which update() works through
 	}
@@ -529,19 +557,6 @@ private:
 		if (json.str() == lastAlarms_) return;
 		lastAlarms_ = json.str();
 		message(lastAlarms_);
-	}
-
-	static void onImplementMessage(const isobus::CANMessage &m, void *parent) {
-		auto *self = static_cast<Terminal *>(parent);
-		const auto &data = m.get_data();
-		if (data.size() < 8) return;
-		const auto to = m.get_destination_control_function();
-		// Identify VT, from any implement, connected or not, to this terminal or to every one: the
-		// host shows the terminal's number for about 3 s (so the operator can pick a terminal in
-		// the implement's own settings). Upstream takes it only from a connected implement.
-		if (data[0] == static_cast<std::uint8_t>(Function::IdentifyVTMessage) && (to == nullptr || to == self->serverInternalControlFunction)) {
-			self->message("{\"type\":\"identify\"}");
-		}
 	}
 
 	// Control Audio Signal and Set Audio Volume, passed to the host (upstream answers them).
@@ -574,13 +589,13 @@ private:
 
 	// The implement's ESC command, or upstream finding the open field removed, hidden or replaced
 	// (upstream answers the command, naming the field or saying none was open, and sends the VT ESC
-	// message when the field went): the field closes and is deselected. No VT ESC message from here.
+	// message when the field went): the field closes and is deselected. No VT ESC message from here, nor the
+	// field's On ESC macros: upstream runs them.
 	std::uint16_t abort_input(std::shared_ptr<WorkingSet> ws) override {
 		if (openWs_ != ws || openId_ == isobus::NULL_OBJECT_ID) return isobus::NULL_OBJECT_ID;
 		const std::uint16_t id = openId_;
 		setOpen(ws, isobus::NULL_OBJECT_ID);
 		ws->set_object_focus(isobus::NULL_OBJECT_ID);
-		runMacros(ws, find(ws, id), isobus::EventID::OnESC);
 		post([=] { return send_select_input_object_message(id, false, false, ws->get_control_function()); });
 		dirty_ = true;
 		return id;
@@ -727,6 +742,36 @@ private:
 			json.end_array().end_object();
 			message(json.str());
 		}
+	}
+
+	// {"type":"notice","what":"rejected"|"stopped"|"lost","ws","address", and for rejected: errors, object, parent, pool
+	// (bytes of the End of Object Pool response, 65535: no object)}: what the operator should hear about an implement.
+	void notice(const char *what, const std::shared_ptr<WorkingSet> &ws, int errors = 0, int object = isobus::NULL_OBJECT_ID,
+	            int parent = isobus::NULL_OBJECT_ID, int pool = 0) const {
+		isoshim::Json json;
+		json.begin_object().key("type").value("notice").key("what").value(what).key("ws").value(isoshim::hexName(nameOf(ws))).key("address").value(addressOf(ws));
+		json.key("errors").value(errors).key("object").value(object).key("parent").value(parent).key("pool").value(pool).end_object();
+		message(json.str());
+	}
+
+	// A transfer, from its first byte until its parsing starts, that has not moved for 6 s is told once. The percentage counts
+	// the running session too, so it falls back when that breaks.
+	void watchTransfers() {
+		const std::uint32_t now = isobus::SystemTiming::get_timestamp_ms();
+		std::set<const WorkingSet *> there;
+		for (const auto &ws : managedWorkingSetList) {
+			const float percent = ws->iop_load_percentage();
+			const auto known = transfers_.find(ws.get());
+			if (ws->get_object_pool_processing_state() != State::None || (percent <= 0 && known == transfers_.end())) continue;
+			there.insert(ws.get());
+			if (known == transfers_.end() || known->second.percent != percent) transfers_[ws.get()] = { percent, now, false };
+			else if (!known->second.told && now - known->second.moved > 6000) {
+				known->second.told = true;
+				notice("stopped", ws);
+			}
+		}
+		for (auto it = transfers_.begin(); it != transfers_.end();)
+			it = there.count(it->first) ? std::next(it) : transfers_.erase(it);
 	}
 
 	void drawScreen() {
@@ -1058,6 +1103,12 @@ private:
 	isoshim::ImageSink image_;
 	std::set<const WorkingSet *> parsing_;
 	std::map<const WorkingSet *, int> progress_;
+	struct Transfer {
+		float percent;
+		std::uint32_t moved;
+		bool told;
+	};
+	std::map<const WorkingSet *, Transfer> transfers_;
 	std::size_t reportedCount_ = 0;
 	bool listChanged_ = true;
 	bool dirty_ = true;
@@ -1078,6 +1129,7 @@ private:
 struct Server {
 	std::shared_ptr<isobus::InternalControlFunction> cf;
 	std::unique_ptr<Terminal> terminal;
+	std::unique_ptr<isobus::TimeDateInterface> clock;
 	bool reported = false;
 };
 std::vector<Server> g_servers;
@@ -1124,6 +1176,27 @@ isobus::NAME makeName(isobus::NAME::Function function, std::uint32_t identity, s
 	return name;
 }
 
+// The time and date for an implement that asks (PGN 65254): the computer's, as UTC with the offset of the local time.
+bool tellTime(isobus::TimeDateInterface::TimeAndDate &out) {
+	const auto now = std::chrono::system_clock::now();
+	const std::time_t t = std::chrono::system_clock::to_time_t(now);
+	std::tm utc = *std::gmtime(&t);
+	const std::tm local = *std::localtime(&t);
+	const int days = local.tm_year != utc.tm_year ? local.tm_year - utc.tm_year : local.tm_yday - utc.tm_yday;
+	const int offset = (days * 24 + local.tm_hour - utc.tm_hour) * 60 + local.tm_min - utc.tm_min;
+	out.milliseconds = static_cast<std::uint16_t>(std::chrono::duration_cast<std::chrono::milliseconds>(now.time_since_epoch()).count() % 1000 / 250 * 250);
+	out.seconds = static_cast<std::uint8_t>(utc.tm_sec);
+	out.minutes = static_cast<std::uint8_t>(utc.tm_min);
+	out.hours = static_cast<std::uint8_t>(utc.tm_hour);
+	out.quarterDays = static_cast<std::uint8_t>(utc.tm_hour / 6);
+	out.day = static_cast<std::uint8_t>(utc.tm_mday);
+	out.month = static_cast<std::uint8_t>(utc.tm_mon + 1);
+	out.year = static_cast<std::uint16_t>(utc.tm_year + 1900);
+	out.localHourOffset = static_cast<std::int8_t>(offset / 60);
+	out.localMinuteOffset = static_cast<std::int8_t>(offset % 60);
+	return true;
+}
+
 // A NAME that loses address contention to a tractor's or an implement maker's terminal (the lowest NAME wins): that
 // one keeps its address, whichever starts first, and ours takes a free one.
 isobus::NAME makeTerminalName(const isoshim_vt_config &c) {
@@ -1150,7 +1223,7 @@ bool send_can_message_frame_to_hardware(const CANMessageFrame &frame) {
 
 extern "C" {
 
-int32_t isoshim_version(void) { return 7; }
+int32_t isoshim_version(void) { return 8; }
 
 int32_t isoshim_vt_start(const isoshim_vt_config *configs, int32_t count, const isoshim_host *host) {
 	if (!configs || count < 1 || count > ISOSHIM_MAX_TERMINALS || !host || !host->send || !host->event || !host->message) return -1;
@@ -1195,6 +1268,8 @@ int32_t isoshim_vt_start(const isoshim_vt_config *configs, int32_t count, const 
 		server.terminal->initialize();
 		server.terminal->listen();
 		server.terminal->startLanguage();
+		server.clock.reset(new isobus::TimeDateInterface(server.cf, tellTime));
+		server.clock->initialize();
 		g_servers.push_back(std::move(server));
 	}
 	return 0;
@@ -1455,7 +1530,11 @@ void isoshim_stop(void) {
 		  static_cast<std::uint32_t>(isobus::CANLibParameterGroupNumber::VirtualTerminalToECU), heardEscResponse, implement.get());
 		implement->client.reset();
 	}
-	for (auto &server : g_servers) server.terminal.reset(); // joins any parsing thread
+	for (auto &server : g_servers) {
+		server.clock.reset();
+		server.terminal->join_parsing_threads();
+		server.terminal.reset();
+	}
 	for (const auto &implement : g_implements) {
 		isobus::CANNetworkManager::CANNetwork.deactivate_control_function(implement->partner);
 		isobus::CANNetworkManager::CANNetwork.deactivate_control_function(implement->cf);

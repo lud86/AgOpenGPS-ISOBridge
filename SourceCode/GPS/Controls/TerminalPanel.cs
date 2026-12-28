@@ -49,8 +49,28 @@ namespace AgOpenGPS.Controls
             buttons.Controls.Add(MakeButton("✕", 42, () => terminal.Show(false)));
             bar.Controls.Add(implements);
             bar.Controls.Add(buttons);
+            notice = new Label
+            {
+                Dock = DockStyle.Top, Height = 62, Visible = false, BackColor = Color.Orange, ForeColor = Color.Black, Font = new Font("Tahoma", 11F),
+                TextAlign = ContentAlignment.MiddleLeft, Padding = new Padding(8, 0, 8, 0),
+            };
+            notice.Click += (s, e) => ShowNotice("", false);
+            noticeTime.Tick += (s, e) => ShowNotice("", false);
             Controls.Add(View);
+            Controls.Add(notice);
             Controls.Add(bar);
+        }
+
+        private readonly Label notice;
+        private readonly Timer noticeTime = new Timer { Interval = 20000 };
+
+        /// <summary>A line about an implement over its screen, "" for none. A touch takes it away, or 20 s unless it stays.</summary>
+        public void ShowNotice(string text, bool stays)
+        {
+            noticeTime.Stop();
+            notice.Text = text;
+            notice.Visible = text != "";
+            if (text != "" && !stays) noticeTime.Start();
         }
 
         public TerminalView View { get; }
