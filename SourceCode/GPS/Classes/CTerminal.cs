@@ -121,7 +121,8 @@ namespace AgOpenGPS
             var made = new TerminalEngine(Path.Combine(RegistrySettings.baseDirectory, "VtPools"), (id, data, length) => bridge?.Send(id, data, length));
             made.Message += json => Heard(made, json);
             made.Image += (id, width, height, rgba) => Later(made, () => painter.AddImage(id, width, height, rgba));
-            made.Log += text => Log.EventWriter("Terminal: " + text);
+            //implements ask the time every few seconds: that would push all else out of the log
+            made.Log += text => { if (!text.Contains("NACK-ing PGN request")) Log.EventWriter("Terminal: " + text); };
             try
             {
                 made.Start((byte)(Number - 1));

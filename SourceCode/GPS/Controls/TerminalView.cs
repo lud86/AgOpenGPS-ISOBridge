@@ -36,6 +36,7 @@ namespace AgOpenGPS.Controls
         public TerminalView(TerminalPainter painter)
         {
             this.painter = painter;
+            watch.Tick += (s, e) => Watch();
             SetStyle(ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.UserPaint | ControlStyles.Opaque | ControlStyles.ResizeRedraw, true);
         }
 
@@ -259,29 +260,51 @@ namespace AgOpenGPS.Controls
         private bool Finger(ref Message m)
         {
             const int WM_POINTERUPDATE = 0x0245, WM_POINTERDOWN = 0x0246, WM_POINTERUP = 0x0247, WM_POINTERCAPTURECHANGED = 0x024C;
-            const int touch = 2, pen = 3, primary = 0x2000, canceled = 0x8000, slack = 12;
+            const int mouse = 4, primary = 0x2000, canceled = 0x8000, slack = 12;
             if (m.Msg < WM_POINTERUPDATE || m.Msg > WM_POINTERCAPTURECHANGED) return false;
             uint word = (uint)m.WParam.ToInt64(), pointer = word & 0xFFFF;
             int flags = (int)(word >> 16);
-            if (m.Msg == WM_POINTERDOWN)
+            if (pointer != finger || m.Msg == WM_POINTERDOWN)
             {
-                if (!GetPointerType(pointer, out int type) || type != touch && type != pen) return false;
-                if ((flags & primary) == 0 || finger != 0) return true; //a second finger
+                //All that a finger does stays here, also a second one's: whatever goes on to Windows comes back as a click,
+                //or a right click after a long press.
+                if (GetPointerType(pointer, out int type) && type == mouse) return false;
+                if (m.Msg != WM_POINTERDOWN || (flags & primary) == 0) return true;
+                //The first finger on the screen: the one before has left it, even if its end was never told (a window that
+                //opened under it).
+                if (finger != 0) { Lift("lost finger"); End(KeyState.Aborted); }
                 finger = pointer;
                 downAt = Environment.TickCount;
-                Tell("+finger");
+                heardAt = downAt; updates = 0;
+                Tell($"+finger {pointer} {flags:X}");
+                watch.Start();
                 Down(PlaceOf(m.LParam));
                 if (isDown) downPlace.Inflate(slack, slack); //a finger rolls a little
                 return true;
             }
-            if (finger == 0 || pointer != finger) return false;
             switch (m.Msg)
             {
-                case WM_POINTERUPDATE: Move(PlaceOf(m.LParam)); return true;
-                case WM_POINTERUP: finger = 0; End((flags & canceled) != 0 ? KeyState.Aborted : KeyState.Released); return true;
-                case WM_POINTERCAPTURECHANGED: finger = 0; End(KeyState.Aborted); return true;
+                case WM_POINTERUPDATE: heardAt = Environment.TickCount; updates++; Move(PlaceOf(m.LParam)); return true;
+                case WM_POINTERUP: Lift($"-finger, {updates} moves,"); End((flags & canceled) != 0 ? KeyState.Aborted : KeyState.Released); return true;
+                case WM_POINTERCAPTURECHANGED: Lift("finger taken"); End(KeyState.Aborted); return true;
                 default: return false;
             }
+        }
+
+        private void Lift(string why) { finger = 0; watch.Stop(); Tell(why); }
+
+        //A key moves the implement for as long as it is held: it may never stay down when the end of a touch isn't told. A
+        //finger on the screen is heard of all the time; one that no longer is has gone.
+        private const int SilentMs = 2000;
+        private readonly Timer watch = new Timer { Interval = 100 };
+        private long heardAt;
+        private int updates;
+        private void Watch()
+        {
+            if (finger == 0) { watch.Stop(); return; }
+            if (Environment.TickCount - heardAt < SilentMs) return;
+            Lift($"silent finger, {updates} moves,");
+            End(KeyState.Aborted);
         }
 
         private Point PlaceOf(IntPtr lParam)
@@ -300,7 +323,7 @@ namespace AgOpenGPS.Controls
 
         protected override void Dispose(bool disposing)
         {
-            if (disposing) picture?.Dispose();
+            if (disposing) { picture?.Dispose(); watch.Dispose(); }
             base.Dispose(disposing);
         }
     }
