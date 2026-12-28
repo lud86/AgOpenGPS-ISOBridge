@@ -1,0 +1,48 @@
+name: Veille AgISOVirtualTerminal
+
+# Chaque nuit : une version officielle plus recente que celle reprise dans le terminal d'AgOpenGPS ouvre un ticket (issue)
+# assigne au proprietaire du depot, qui recoit alors un mail de GitHub. Rien n'est fusionne ni compile.
+# Apres une mise a jour du terminal : changer REPRISE.
+on:
+  schedule:
+    - cron: '41 3 * * *'
+  workflow_dispatch:
+    inputs:
+      essai:
+        description: "Faire comme si cette version etait celle reprise (affiche seulement, sans ticket)"
+        required: false
+
+permissions:
+  issues: write
+
+env:
+  OFFICIEL: https://github.com/Open-Agriculture/AgISOVirtualTerminal
+  REPRISE: 1.9.0
+
+jobs:
+  veille:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Compare
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PROPRIETAIRE: ${{ github.repository_owner }}
+          ESSAI: ${{ inputs.essai }}
+        run: |
+          set -euo pipefail
+          reprise="${ESSAI:-$REPRISE}"
+          derniere=$(git ls-remote --tags --refs "$OFFICIEL" | sed 's#.*refs/tags/##' | grep -E '^v?[0-9]+(\.[0-9]+)+$' | sed 's/^v//' | sort -V | tail -1)
+          test -n "$derniere"
+          echo "Reprise : $reprise. Derniere officielle : $derniere." | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ "$(printf '%s\n%s\n' "$reprise" "$derniere" | sort -V | tail -1)" = "$reprise" ]; then echo "A jour."; exit 0; fi
+          titre="AgISOVirtualTerminal $derniere est sorti"
+          if [ -n "$ESSAI" ]; then echo "ESSAI, ticket non cree : $titre" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          # One issue for each version, closed ones included
+          deja=$(gh api --paginate "repos/$GH_REPO/issues?state=all&per_page=100" --jq '.[].title' | grep -cxF "$titre" || true)
+          if [ "$deja" -gt 0 ]; then echo "Ticket deja ouvert pour $derniere."; exit 0; fi
+          gh api "repos/$GH_REPO/issues" -f title="$titre" -f "assignees[]=$PROPRIETAIRE" -f body="Le terminal d'AgOpenGPS reprend la version $reprise.
+
+          Ce qui change : $OFFICIEL/compare/$reprise...$derniere
+
+          Rien n'a ete fusionne : a relire et a tester avant de reprendre (joysticks, console Muller, ISOBridge)." --jq .html_url
