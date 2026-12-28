@@ -114,6 +114,8 @@ namespace AgOpenGPS
 
                     if (isGridOn) worldGrid.DrawWorldGrid(worldGridColor);
 
+                    rateMap.Draw();
+
                     if (isDrawPolygons) GL.PolygonMode(MaterialFace.Front, PolygonMode.Line);
 
                     #endregion
@@ -326,6 +328,9 @@ namespace AgOpenGPS
                             }
                         }
                     }
+
+                    //its colours by the rate an ISOBUS implement applied
+                    appliedMap.Draw(frustum);
 
                     if (tram.displayMode != 0) tram.DrawTram();
 
@@ -965,8 +970,8 @@ namespace AgOpenGPS
                 for (int j = 0; j < tool.numOfSections; j++)
                 {
                     //only one first left point, the rest are all rights moved over to left
-                    isLeftIn = j == 0 || isobusTool.IsShifted ? bnd.IsPointInsideFenceArea(isobusTool.DecidingLeft(j)) : isRightIn;
-                    isRightIn = bnd.IsPointInsideFenceArea(isobusTool.DecidingRight(j));
+                    isLeftIn = j == 0 || isobusTool.IsShifted ? tool.IsEndInField(j, true) : isRightIn;
+                    isRightIn = tool.IsEndInField(j, false);
 
                     if (!tool.isSectionOffWhenOut)
                     {
@@ -1139,21 +1144,24 @@ namespace AgOpenGPS
 
                 totalPixel = 1;
                 tagged = 0;
+                int taggedColumns = 0;
 
                 for (int pos = start; pos <= end; pos++)
                 {
                     startHeight = isobusTool.ScanRow(j, tool.lookAheadDistanceOffPixelsLeft + (mOff * pos), rpHeight) * tool.rpWidth + pos;
                     endHeight = isobusTool.ScanRow(j, tool.lookAheadDistanceOnPixelsLeft + (mOn * pos), rpHeight) * tool.rpWidth + pos;
 
+                    int taggedBefore = tagged;
                     for (int a = startHeight; a <= endHeight; a += tool.rpWidth)
                     {
                         totalPixel++;
                         if (grnPixels[a] == 0) tagged++;
                     }
+                    if (tagged > taggedBefore) taggedColumns++;
                 }
 
                 //determine if meeting minimum coverage
-                section[j].isSectionRequiredOn = ((tagged * 100) / totalPixel > (100 - tool.minCoverage));
+                section[j].isSectionRequiredOn = tool.IsGroundToWork(j, section[j].sectionOnRequest, tagged * 100 / totalPixel, taggedColumns, end - start + 1);
                 if (isobusTool.HasLines) section[j].isSectionRequiredOn = isobusTool.IsRequired(j, grnPixels, rpHeight);
 
                 //logic if in or out of boundaries or headland
@@ -1232,6 +1240,7 @@ namespace AgOpenGPS
             }  // end of go thru all sections "for"
 
             //Set all the on and off times based from on off section requests
+            double paintOn = isobusTool.PaintOn, paintOff = isobusTool.PaintOff, turnOffDelay = isobusTool.TurnOffDelay;
             for (int j = 0; j < tool.numOfSections; j++)
             {
                 //SECTION timers
@@ -1240,9 +1249,9 @@ namespace AgOpenGPS
                     section[j].isSectionOn = true;
 
                 //turn off delay
-                if (tool.turnOffDelay > 0)
+                if (turnOffDelay > 0)
                 {
-                    if (!section[j].sectionOffRequest) section[j].sectionOffTimer = (int)(gpsHz * tool.turnOffDelay);
+                    if (!section[j].sectionOffRequest) section[j].sectionOffTimer = (int)(gpsHz * turnOffDelay);
 
                     if (section[j].sectionOffTimer > 0) section[j].sectionOffTimer--;
 
@@ -1260,25 +1269,25 @@ namespace AgOpenGPS
                 //Mapping timers
                 if (section[j].sectionOnRequest && !section[j].isMappingOn && section[j].mappingOnTimer == 0)
                 {
-                    section[j].mappingOnTimer = (int)(tool.lookAheadOnSetting * (gpsHz) - 1);
+                    section[j].mappingOnTimer = (int)(paintOn * (gpsHz) - 1);
                 }
                 else if (section[j].sectionOnRequest && section[j].isMappingOn && section[j].mappingOffTimer > 1)
                 {
                     section[j].mappingOffTimer = 0;
-                    section[j].mappingOnTimer = (int)(tool.lookAheadOnSetting * (gpsHz) - 1);
+                    section[j].mappingOnTimer = (int)(paintOn * (gpsHz) - 1);
                 }
 
-                if (tool.lookAheadOffSetting > 0)
+                if (paintOff > 0)
                 {
                     if (section[j].sectionOffRequest && section[j].isMappingOn && section[j].mappingOffTimer == 0)
                     {
-                        section[j].mappingOffTimer = (int)(tool.lookAheadOffSetting * (gpsHz) + 4);
+                        section[j].mappingOffTimer = (int)(paintOff * (gpsHz) + 4);
                     }
                 }
-                else if (tool.turnOffDelay > 0)
+                else if (turnOffDelay > 0)
                 {
                     if (section[j].sectionOffRequest && section[j].isMappingOn && section[j].mappingOffTimer == 0)
-                        section[j].mappingOffTimer = (int)(tool.turnOffDelay * gpsHz);
+                        section[j].mappingOffTimer = (int)(turnOffDelay * gpsHz);
                 }
                 else
                 {

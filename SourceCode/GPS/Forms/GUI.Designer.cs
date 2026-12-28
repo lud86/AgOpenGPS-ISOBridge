@@ -95,6 +95,11 @@ namespace AgOpenGPS
         private void tmrWatchdog_tick(object sender, EventArgs e)
         {
             isobusTool.Tick();
+            terminal.Tick();
+            rateMap.Tick();
+            appliedMap.Tick();
+            ShowAppliedLegend();
+            ShowImplementButton();
 
             if (sentenceCounter == 19)
             {
@@ -953,7 +958,7 @@ namespace AgOpenGPS
                 }
 
                 if (viz == 0) return;
-                if (viz > 9 && Width < 1190)
+                if (viz > 9 && MapWidth < 1190)
                 {
                     btnResetToolHeading.Visible = false;
                 }
@@ -963,7 +968,7 @@ namespace AgOpenGPS
                     viz++;
                 }
 
-                sizer = (Width - 185) / (viz);
+                sizer = (MapWidth - 185) / (viz);
                 if (sizer > 150) { sizer = 150; }
 
                 for (int i = 0; i < panelBottom.Controls.Count; i++)
@@ -987,7 +992,7 @@ namespace AgOpenGPS
                 panelRight.Visible = false;
 
                 oglMain.Left = 80;
-                oglMain.Width = this.Width - statusStripLeft.Width - 22; //22                
+                oglMain.Width = MapWidth - statusStripLeft.Width - 22; //22                
                 oglMain.Height = this.Height - 60;
             }
             else
@@ -1001,7 +1006,7 @@ namespace AgOpenGPS
                     oglMain.Left = 20;
 
 
-                    oglMain.Width = this.Width - 98; //22
+                    oglMain.Width = MapWidth - 98; //22
 
                     oglMain.Height = this.Height - 62;
                 }
@@ -1012,7 +1017,7 @@ namespace AgOpenGPS
                     panelLeft.Visible = true;
                     oglMain.Left = 80;
 
-                    oglMain.Width = this.Width - statusStripLeft.Width - 92; //22
+                    oglMain.Width = MapWidth - statusStripLeft.Width - 92; //22
 
                     oglMain.Height = this.Height - 118;
                 }
@@ -1359,7 +1364,7 @@ namespace AgOpenGPS
                             form.Show(this);
 
                             form.Top = this.Height / 3 + this.Top;
-                            form.Left = this.Width - 400 + this.Left;
+                            form.Left = MapWidth - 400 + this.Left;
                         }
 
                         if (isJobStarted)

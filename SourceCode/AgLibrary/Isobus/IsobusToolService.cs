@@ -43,7 +43,8 @@ namespace AgLibrary.Isobus
     public sealed class IsobusToolService
     {
         public const string FileName = "isobus-tools.txt", LinesFileName = "isobus-lines.txt";
-        private const long Never = long.MinValue / 2, AliveMs = 1500, SettleMs = 2000, GoneMs = 5000, WidthMs = 8000;
+        private const long Never = long.MinValue / 2, AliveMs = 1500, SettleMs = 2000, GoneMs = 5000, WidthMs = 8000,
+            SayingMs = 20000; // an implement that never stops changing its places is taken as it is
         private static readonly Regex WidthSaid = new Regex(@"Implement: .*\((\d{1,3}) sections, (\d{1,3}\.\d+) m\)");
 
         private sealed class Known { public string Name, Profile, Stamp; }
@@ -63,6 +64,8 @@ namespace AgLibrary.Isobus
         private Found _found;
         private bool _missing, _several, _settled;
         private string _activeThen = "";
+        private bool _checked;
+        private readonly HashSet<string> _recognised = new HashSet<string>(); // implements whose tool was picked on their address claim
 
         public IsobusToolService(IToolHost host, string dataFolder, string tcFolder = null, Func<long> now = null)
         {
@@ -71,12 +74,16 @@ namespace AgLibrary.Isobus
             _tcFolder = tcFolder ?? Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "AOG-TaskController");
             _file = Path.Combine(dataFolder, FileName);
             Live = new LiveGeometry(_now);
+            Rates = new LiveRates(_now);
             _known = ReadKnown();
             _linesFile = Path.Combine(dataFolder, LinesFileName);
             ReadLines();
         }
 
         public LiveGeometry Live { get; }
+        public LiveRates Rates { get; }
+        /// <summary>The implement in use, as it says it is now.</summary>
+        public ImplementPool Pool => InUse ? _found.Pool : null;
 
         // ---- What it says ----
 
@@ -133,6 +140,7 @@ namespace AgLibrary.Isobus
         public void Tick()
         {
             long now = _now();
+            Recognise();
             bool alive = now - _heard < AliveMs;
             var counts = _counts.Where(c => c.Key > 0 && now - c.Value < AliveMs).Select(c => c.Key).ToList();
             int count = alive && counts.Count > 0 ? counts[0] : -1;
@@ -147,14 +155,16 @@ namespace AgLibrary.Isobus
                 Forget();
                 _count = count; _since = now;
             }
-            if (_count >= 0 && count >= 0 && !_several && _found == null && now - _since > SettleMs)
+            if (_count >= 0 && count >= 0 && !_several && _found == null && now - _since > (_several ? SettleMs : Expected(_count) ? 0 : SettleMs))
             {
                 _found = Find(_count);
                 _missing = _found == null;
                 if (_found != null)
                 {
                     var live = Said(_found.Pool);
-                    if (live != null) _found = live;
+                    // Still saying its sections: a tool made now would have some of them in the wrong place.
+                    if (!Live.QuietFor(_found != null && Expected(_count) ? 500 : 1200) && now - _since < SayingMs) _found = null;
+                    else if (live != null) _found = live;
                     // Its description has no width: wait for the one the task controller says, a moment later.
                     else if (NoWidth(_found))
                     {
@@ -164,8 +174,15 @@ namespace AgLibrary.Isobus
                 }
                 if (_found != null) { _activeThen = _host.ActiveTool; _settled = false; }
             }
+            // Taken at once because it was expected: the task controller may have written a new description since.
+            if (_found != null && !_checked && now - _since > 2 * SettleMs)
+            {
+                _checked = true;
+                var again = Find(_count);
+                if (again != null && again.Pool != _found.Pool) _found = Said(again.Pool) ?? (NoWidth(again) ? _found : again);
+            }
             // Another width set in the implement since: a changed description, offered like any other.
-            else if (_found != null && Live.Quiet)
+            if (_found != null && Live.Quiet)
             {
                 var said = Said(_found.Pool);
                 if (said != null && said.Layout.Stamp != _found.Layout.Stamp) _found = said;
@@ -185,6 +202,22 @@ namespace AgLibrary.Isobus
             // Not while the implement is still saying its new places.
             if (Live.Quiet || !InUse) { Ahead = Shift(); Edges = LiveEdges(); Lines = FindLines(); }
         }
+
+        // An implement met before claims its address some seconds after it is switched on, long before the task controller has
+        // read its description: its tool can be picked then. Once for each implement, and not when two of them are there.
+        private void Recognise()
+        {
+            if (_found != null || _known.Count == 0) return;
+            var there = _known.Where(k => ulong.TryParse(k.Name, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out ulong n) && Live.IsThere(n)).ToList();
+            if (there.Count != 1 || _recognised.Contains(there[0].Name) || !_host.MayChangeTool) return;
+            _recognised.Add(there[0].Name);
+            var tool = there[0];
+            if (tool.Profile == _host.ActiveTool || !_host.ToolNames.Contains(tool.Profile, StringComparer.OrdinalIgnoreCase)) return;
+            Load(tool.Profile, "picked");
+        }
+
+        // The task controller's last description with this number of sections is of an implement that is on the bus.
+        private bool Expected(int count) { var f = Find(count); return f != null && KnownOf(f) != null && Live.IsThere(f.Pool.Name); }
 
         /// <summary>The operator's press: picks the implement's tool, making it when there is none.</summary>
         public void Use()
@@ -320,7 +353,10 @@ namespace AgLibrary.Isobus
             return edges;
         }
 
-        private void Forget() { _found = null; Behind = null; _missing = false; _count = -1; _settled = false; }
+        private void Forget() { _found = null; _checked = false; Behind = null; _missing = false; _count = -1; _settled = false; }
+
+        /// <summary>The tool made for an implement, by its NAME; null when there is none.</summary>
+        public string ToolOf(ulong name) => _known.FirstOrDefault(k => k.Name == Hex(name))?.Profile;
 
         // Its tool, as long as that still exists.
         private Known KnownOf(Found f)

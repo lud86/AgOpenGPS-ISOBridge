@@ -39,7 +39,10 @@ namespace AgIO
         // ---- What the implement says of its sections (a spreader's pattern), heard on the ISOBridge next to the TC ----
         public Action<byte[]> SendImplementToAog;             // set by FormLoop: the data of PGN 248
         private readonly LiveGeometry implementGeometry = new LiveGeometry();
-        private IsoBridgeListener implementListener;
+        private readonly LiveRates implementRates = new LiveRates();
+        private volatile bool ratesHeard;
+        private DateTime lastRatesSentUtc = DateTime.MinValue;
+        private IsoBridgeClient implementListener;
         private volatile bool implementChanged;
         private DateTime lastImplementSentUtc = DateTime.MinValue;
 
@@ -48,8 +51,13 @@ namespace AgIO
             StopImplementListener();
             try
             {
-                implementListener = new IsoBridgeListener(System.Net.IPAddress.Parse(ip),
-                    (id, packet, at) => { if (implementGeometry.Heard(id, packet, at)) implementChanged = true; });
+                implementListener = new IsoBridgeClient(System.Net.IPAddress.Parse(ip), "AgIO-epandeur",
+                    (id, packet, at, length) =>
+                    {
+                        if (length != 8) return;
+                        if (implementRates.Heard(id, packet, at)) ratesHeard = true;
+                        else if (implementGeometry.Heard(id, packet, at)) implementChanged = true;
+                    });
             }
             catch (System.Net.Sockets.SocketException ex) { AppendLog(">>> Ecoute de l'outil impossible : " + ex.Message); }
         }
@@ -59,17 +67,38 @@ namespace AgIO
             implementListener?.Dispose();
             implementListener = null;
             implementGeometry.Clear();
+            implementRates.Clear();
         }
 
         // At once after a change (when the implement has finished saying it), and every 2 s for an AgOpenGPS started later
         private void SendImplement()
         {
             if (implementListener == null) return;
+            // The rates it applies: about once a second, for the map of what was applied
+            if (ratesHeard && (DateTime.UtcNow - lastRatesSentUtc).TotalMilliseconds >= 400)
+            {
+                ratesHeard = false;
+                lastRatesSentUtc = DateTime.UtcNow;
+                foreach (byte[] message in implementRates.Pack()) SendImplementToAog?.Invoke(message);
+            }
             bool due = (DateTime.UtcNow - lastImplementSentUtc).TotalSeconds >= 2;
             if (!due && !(implementChanged && implementGeometry.Quiet)) return;
             implementChanged = false;
             lastImplementSentUtc = DateTime.UtcNow;
             foreach (byte[] message in implementGeometry.Pack()) SendImplementToAog?.Invoke(message);
+        }
+
+        // Where the ISOBridge is, every 2 s: AgOpenGPS's own terminal goes on the bus through it, whether the TC runs or not
+        public Action<System.Net.IPAddress> SendBridgeToAog;  // set by FormLoop: PGN 249
+        private DateTime lastBridgeSentUtc = DateTime.MinValue;
+
+        private void SendBridge()
+        {
+            if ((DateTime.UtcNow - lastBridgeSentUtc).TotalSeconds < 2) return;
+            lastBridgeSentUtc = DateTime.UtcNow;
+            if (cboxRadioAdapter.SelectedItem?.ToString() != UdpAdapterName) return;
+            string ip = chkUdpAuto.Checked ? AutoIpProvider?.Invoke() : txtUdpIp.Text.Trim();
+            if (System.Net.IPAddress.TryParse(ip, out System.Net.IPAddress bridge)) SendBridgeToAog?.Invoke(bridge);
         }
 
         private void NotifyStateChanged()
@@ -177,7 +206,7 @@ namespace AgIO
             linkTimer.Start();
 
             var implementTimer = new System.Windows.Forms.Timer { Interval = 200 };
-            implementTimer.Tick += (s, e) => SendImplement();
+            implementTimer.Tick += (s, e) => { SendImplement(); SendBridge(); };
             implementTimer.Start();
 
             cboxRadioAdapter.SelectedIndex = Properties.Settings.Default.isobus_canAdapterIndex;

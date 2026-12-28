@@ -164,14 +164,26 @@ EndPoint epAgIO = new IPEndPoint(IPAddress.Parse("127.255.255.255"), 17777);
 
 #### PGN 0xF8 (248) - ISOBUS Implement Geometry (AgIO→AOG)
 
-What the implement says of its sections, heard by AgIO on the ISOBridge (UDP 9200): after a change, and every 2 s.
+What the implement says of its sections, heard by AgIO on the ISOBridge (UDP 9200): after a change, and every 2 s. The address claims come first: a known implement is picked again on its claim alone.
+
+The rates it says it applies (DDI 2, 7 and 12: volume, mass, count per area, any element) come in messages of their own, about once a second. AgOpenGPS makes the map of what was applied from them (`<field>/applied/`).
 
 **Length:** n x 12 data bytes, 20 frames at most
 
 | Bytes | Field | Type | Description |
 |-------|-------|------|-------------|
 | 0-3 | Identifier | uint32 | 29-bit CAN identifier: process data (PGN 0xCB00) or address claim (0xEE00) |
-| 4-11 | Data | byte[8] | DDI 134, 135, 67, 205 or 206 of an element, or the ISOBUS NAME |
+| 4-11 | Data | byte[8] | DDI 134, 135, 67, 205, 206 or 226 of an element, or the ISOBUS NAME. Element 4095, "DDI" 347 and 348: an Amazone spreader's switch-on and switch-off points as shown on its terminal page |
+
+#### PGN 0xF9 (249) - ISOBridge Address (AgIO→AOG)
+
+Where the terminal built into AgOpenGPS finds the implement bus: every 2 s while ISOBridge is chosen in AgIO.
+
+**Length:** 4 data bytes
+
+| Bytes | Field | Type | Description |
+|-------|-------|------|-------------|
+| 0-3 | Address | byte[4] | IPv4 address of the ISOBridge |
 
 ### Sending PGNs (to AgIO/Steer Module/TC)
 

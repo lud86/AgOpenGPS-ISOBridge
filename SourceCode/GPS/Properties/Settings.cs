@@ -14,6 +14,14 @@ namespace AgOpenGPS.Properties
             get { return settings_; }
         }
 
+        // ===== ISOBUS TERMINAL =====
+        public bool setTerminal_isOn = false;
+        public bool setTerminal_isShown = false;
+        public int setTerminal_number = 1;
+        public int setTerminal_address = 0; //the last one on the bus, tried first at the next start; 0: none yet
+        public int setTerminal_mask = 480; //pixels across, as the implements are told
+        public int setTerminal_share = 45; //% of the window at most
+
         // ===== WINDOW POSITIONS =====
         public Point setWindow_Location = new Point(30, 30);
         public Size setWindow_Size = new Size(1005, 730);

@@ -1,6 +1,6 @@
 name: Windows (Ludovic)
 
-# Compile, teste, puis publie une Release a chaque modification de main. Une branche ludo/... est seulement compilee et testee.
+# Compile, teste, puis publie une Release a chaque modification de main. Une branche ludo/... donne une version d'essai (pre-release).
 on:
   push:
     branches: [main, 'ludo/**']
@@ -28,6 +28,19 @@ jobs:
       # Tabs in place of spaces are an error in Release by default
       - name: Publish
         run: dotnet publish --configuration Release $env:SOLUTION -p:Version=$env:VERSION -p:TreatWarningsAsErrors=false
+      # The terminal's engine, beside AgOpenGPS.exe
+      - name: Terminal engine
+        run: |
+          cmake -S SourceCode/VirtualTerminal/Native -B build-isoshim -A x64
+          if ($LASTEXITCODE) { exit 1 }
+          cmake --build build-isoshim --config Release --target isoshim --parallel
+          if ($LASTEXITCODE) { exit 1 }
+          $dll = Get-ChildItem build-isoshim -Recurse -Filter isoshim.dll | Select-Object -First 1
+          Copy-Item $dll.FullName AgOpenGPS/isoshim.dll
+          Copy-Item SourceCode/VirtualTerminal/Native/LICENSE AgOpenGPS/isoshim-LICENSE.txt
+          # It loads and gives its version
+          Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class K { [DllImport("kernel32", SetLastError=true, CharSet=CharSet.Unicode)] public static extern IntPtr LoadLibrary(string p); }'
+          if ([K]::LoadLibrary((Resolve-Path AgOpenGPS/isoshim.dll).Path) -eq [IntPtr]::Zero) { throw "isoshim.dll does not load" }
       - name: Zip
         id: zip
         run: |
@@ -43,3 +56,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh release create "${{ steps.zip.outputs.tag }}" AgOpenGPS-ISOBridge.zip --target $env:GITHUB_SHA --title "AgOpenGPS ${{ steps.zip.outputs.tag }}" --notes "Dezipper dans un dossier neuf, puis lancer AgOpenGPS.exe."
+      # A trial branch: beside the releases, never "Latest"
+      - name: Trial release
+        if: startsWith(github.ref_name, 'ludo/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $tag = "${{ steps.zip.outputs.tag }}".Replace("isobridge", "essai")
+          gh release create $tag AgOpenGPS-ISOBridge.zip --prerelease --target $env:GITHUB_SHA --title "ESSAI $tag" --notes "Version d'essai : terminal, joysticks et modulation dans AgOpenGPS. Dezipper dans un dossier neuf, a cote de la version habituelle."

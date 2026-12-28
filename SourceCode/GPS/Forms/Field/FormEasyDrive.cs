@@ -86,6 +86,7 @@ namespace AgOpenGPS
             mf.tool.numOfSections = 1;
             mf.tool.isToolRearFixed = true;
             mf.tool.isToolTrailing = false;
+            mf.tool.isSteeredAxle = false;
             mf.tool.isToolTBT = false;
             mf.tool.isToolFrontFixed = false;
             mf.tool.hitchLength = -pivotDistance;

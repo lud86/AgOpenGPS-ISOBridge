@@ -250,9 +250,23 @@ namespace AgOpenGPS
                             break;
                         }
 
+                    case 0xF9: // where the ISOBridge is, from AgIO
+                        {
+                            if (data[4] == 4) terminal.SetBridge(new IPAddress(new[] { data[5], data[6], data[7], data[8] }));
+                            break;
+                        }
+
+                    case 0xF5: // rates applied, from AOG-TaskController
+                    case 0xF6: // the implements' dosers, from AOG-TaskController
+                        {
+                            rateMap.Heard(data);
+                            break;
+                        }
+
                     case 0xF8: // what the ISOBUS implement says of its sections, from AgIO
                         {
                             isobusTool.Service?.Live.Unpack(data, 5, data[4]);
+                            isobusTool.Service?.Rates.Unpack(data, 5, data[4]);
                             break;
                         }
 

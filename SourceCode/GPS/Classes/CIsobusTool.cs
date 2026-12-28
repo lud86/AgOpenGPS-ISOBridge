@@ -81,8 +81,39 @@ namespace AgOpenGPS
 
         /// <summary>s of look ahead. A spreader says the time it takes itself; the longer of its two times holds the distance
         /// between its lines as well, which counts already.</summary>
-        public double LookAheadOn => SpreaderTime ?? mf.tool.lookAheadOnSetting;
-        public double LookAheadOff => SpreaderTime ?? mf.tool.lookAheadOffSetting;
+        public double LookAheadOn => SpreaderTime ?? ToolTimes?.On ?? mf.tool.lookAheadOnSetting;
+        public double LookAheadOff => SpreaderTime ?? ToolTimes?.Off ?? mf.tool.lookAheadOffSetting;
+
+        /// <summary>The times any other implement says (a sprayer). Two zeros are times that nobody has set.</summary>
+        public LiveGeometry.Times? SaidTimes
+        {
+            get
+            {
+                if (Service == null || !Service.InUse || Service.Behind != null) return null;
+                LiveGeometry.Times? said = Service.Delays;
+                return said == null || said.Value.On + said.Value.Off <= 0 ? null : said;
+            }
+        }
+
+        /// <summary>Those times with the operator's corrections: they take the place of the tool's settings while the
+        /// implement is connected.</summary>
+        public LiveGeometry.Times? ToolTimes
+        {
+            get
+            {
+                LiveGeometry.Times? said = SaidTimes;
+                if (said == null) return null;
+                double on = Math.Max(0, said.Value.On + ToolSettings.Default.setTool_isobusOnCorrection);
+                double off = Math.Max(0, said.Value.Off + ToolSettings.Default.setTool_isobusOffCorrection);
+                //the ground looked at runs from the closing time to the opening time: with a closing time beyond the other
+                //there would be none, and no section would ever open
+                return new LiveGeometry.Times { On = on, Off = Math.Min(on, off) };
+            }
+        }
+        /// <summary>The same for what is painted; a turn off delay set by hand would count on top of the implement's time.</summary>
+        public double PaintOn => ToolTimes?.On ?? mf.tool.lookAheadOnSetting;
+        public double PaintOff => ToolTimes?.Off ?? mf.tool.lookAheadOffSetting;
+        public double TurnOffDelay => ToolTimes != null ? 0 : mf.tool.turnOffDelay;
         public double? SpreaderTime => HasLines && Service.Delays != null ? Math.Min(Service.Delays.Value.On, Service.Delays.Value.Off) : (double?)null;
 
         public double OpeningLine(int section) => onLine[section];
@@ -235,6 +266,9 @@ namespace AgOpenGPS
             double sin = Math.Sin(mf.toolPos.heading), cos = Math.Cos(mf.toolPos.heading);
             return new vec2(mf.toolPos.easting + cos * right + sin * forward, mf.toolPos.northing - sin * right + cos * forward);
         }
+
+        /// <summary>The middle of the ground it works: of a spreader's pattern, else the tool itself.</summary>
+        public vec2 WorkingPoint => IsShifted && Service.Ahead != null ? ToolPoint(mf.tool.offset, (Service.Ahead.Max() + Service.Ahead.Min()) / 2) : new vec2(mf.toolPos.easting, mf.toolPos.northing);
 
         /// <summary>After the sections' points and speeds were worked out for the tool's line.</summary>
         public void ShiftSectionPoints()

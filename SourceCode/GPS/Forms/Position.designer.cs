@@ -1214,6 +1214,8 @@ namespace AgOpenGPS
             }
         }
 
+        private readonly AgLibrary.Guidance.SteeredAxle steeredAxle = new AgLibrary.Guidance.SteeredAxle();
+
         //all the hitch, pivot, section, trailing hitch, headings and fixes
         private void CalculatePositionHeading()
         {
@@ -1276,6 +1278,20 @@ namespace AgOpenGPS
                     tankPos.heading = hitchHeading;
                     tankPos.easting = hitchPos.easting;
                     tankPos.northing = hitchPos.northing;
+                }
+
+                //an axle that steers itself into the tractor's track; backwards it is locked straight, as a fixed one
+                bool isSteered = tool.isSteeredAxle && !tool.isToolTBT && !isReverse && startCounter > 50;
+                if (!isSteered) steeredAxle.Reset();
+                else if (distanceCurrentStepFix != 0)
+                {
+                    double axleE = toolPivotPos.easting, axleN = toolPivotPos.northing;
+                    if (steeredAxle.Follow(hitchPos.easting, hitchPos.northing, pivotAxlePos.easting, pivotAxlePos.northing,
+                        Math.Abs(tool.trailingHitchLength), glm.toRadians(tool.steeredAxleAngle), ref axleE, ref axleN))
+                    {
+                        toolPivotPos.easting = axleE;
+                        toolPivotPos.northing = axleN;
+                    }
                 }
 
                 //Torriem rules!!!!! Oh yes, this is all his. Thank-you

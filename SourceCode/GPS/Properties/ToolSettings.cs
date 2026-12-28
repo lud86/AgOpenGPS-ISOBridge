@@ -38,6 +38,9 @@ namespace AgOpenGPS.Properties
         public bool setTool_isTramOuterInverted = false;
         public bool setTool_isDirectionMarkers = true;
         public double setTool_trailingToolToPivotLength = 0;
+        //a towed implement whose axle steers itself into the tractor's track, and the most its wheels turn, degrees
+        public bool setTool_isSteeredAxle = false;
+        public double setTool_steeredAxleAngle = 25;
 
         // Sections
         public int setVehicle_numSections = 3;
@@ -124,6 +127,11 @@ namespace AgOpenGPS.Properties
         public double setVehicle_goalPointAcquireFactor = 0.9;
         public double setVehicle_slowSpeedCutoff = 0.5;
         public double setVehicle_minCoverage = 100;
+        public double setVehicle_closeCoverage = 100; //of a section that is on: it closes at this, minCoverage is to open
+        public double setVehicle_overlapTolerance = 0; //m, outermost sections only
+        public double setVehicle_boundaryTolerance = 0; //m, outermost sections only
+        public double setTool_isobusOnCorrection = 0; //s, on top of the time that the implement says
+        public double setTool_isobusOffCorrection = 0;
         public double setVehicle_hydraulicLiftLookAhead = 2;
         public bool setF_isSteerWorkSwitchEnabled = false;
 

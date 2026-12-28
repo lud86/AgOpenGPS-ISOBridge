@@ -41,7 +41,8 @@ namespace AgLibrary.Isobus
         public LiveGeometry(Func<long> now = null) { _now = now ?? (() => DateTime.UtcNow.Ticks / TimeSpan.TicksPerMillisecond); }
 
         /// <summary>Nothing changed for a moment: an implement says its sections one by one, 0.2 s for sixteen.</summary>
-        public bool Quiet { get { lock (_lock) return _now() - _changed > 300; } }
+        public bool Quiet => QuietFor(300);
+        public bool QuietFor(int ms) { lock (_lock) return _now() - _changed > ms; }
 
         /// <summary>A frame that came from the bus. True when it says something new.</summary>
         public bool Heard(uint id, byte[] data, int at = 0)
@@ -95,17 +96,21 @@ namespace AgLibrary.Isobus
             }
         }
 
+        /// <summary>The implement with this ISOBUS NAME claimed an address.</summary>
+        public bool IsThere(ulong name) { lock (_lock) return _addresses.ContainsKey(name); }
+
+        public byte? AddressOf(ImplementPool pool) { lock (_lock) return Address(pool); }
+
         public void Clear() { lock (_lock) { _addresses.Clear(); _values.Clear(); } }
 
         /// <summary>All it holds, as frames in messages of at most <see cref="MaxPacked"/>: 4 bytes of identifier, 8 of data.
-        /// Only addresses that said something of their sections.</summary>
+        /// The address claims first: they alone tell which implement is there, long before it says anything of itself.</summary>
         public List<byte[]> Pack()
         {
             var frames = new List<byte[]>();
             lock (_lock)
             {
-                var speak = new HashSet<byte>(_values.Keys.Select(k => k.Address));
-                foreach (var a in _addresses.Where(a => speak.Contains(a.Value)))
+                foreach (var a in _addresses)
                     frames.Add(BitConverter.GetBytes(0x18EEFF00u | a.Value).Concat(BitConverter.GetBytes(a.Key)).ToArray());
                 foreach (var v in _values)
                 {
