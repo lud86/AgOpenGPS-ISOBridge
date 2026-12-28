@@ -127,6 +127,7 @@ namespace AgOpenGPS.Properties
         public double setVehicle_goalPointAcquireFactor = 0.9;
         public double setVehicle_slowSpeedCutoff = 0.5;
         public double setVehicle_minCoverage = 100;
+        public double setVehicle_closeCoverage = 100; //of a section that is on: it closes at this, minCoverage is to open
         public double setVehicle_hydraulicLiftLookAhead = 2;
         public bool setF_isSteerWorkSwitchEnabled = false;
 

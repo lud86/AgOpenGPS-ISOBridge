@@ -1158,7 +1158,7 @@ namespace AgOpenGPS
                 }
 
                 //determine if meeting minimum coverage
-                section[j].isSectionRequiredOn = ((tagged * 100) / totalPixel > (100 - tool.minCoverage));
+                section[j].isSectionRequiredOn = ((tagged * 100) / totalPixel > (100 - tool.CoverageFor(section[j].sectionOnRequest)));
                 if (isobusTool.HasLines) section[j].isSectionRequiredOn = isobusTool.IsRequired(j, grnPixels, rpHeight);
 
                 //logic if in or out of boundaries or headland

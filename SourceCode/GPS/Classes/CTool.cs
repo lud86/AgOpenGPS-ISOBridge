@@ -42,7 +42,11 @@ namespace AgOpenGPS
         public int numOfSections;
 
         //used for super section off on
-        public int minCoverage;
+        public int minCoverage, closeCoverage;
+
+        /// <summary>The % of the ground ahead that must be worked for a section to be off: more for one that is on than to
+        /// keep one off, so it closes on finished ground without lighting up again for every sliver.</summary>
+        public int CoverageFor(bool isOn) => isOn ? Math.Max(closeCoverage, minCoverage) : minCoverage;
 
         public bool isLeftSideInHeadland = true, isRightSideInHeadland = true, isSectionsNotZones;
 
@@ -98,6 +102,7 @@ namespace AgOpenGPS
                 numOfSections = Properties.ToolSettings.Default.setTool_numSectionsMulti;
 
             minCoverage = (int)Properties.ToolSettings.Default.setVehicle_minCoverage;
+            closeCoverage = (int)Properties.ToolSettings.Default.setVehicle_closeCoverage;
             isMultiColoredSections = Properties.ToolSettings.Default.setColor_isMultiColorSections;
 
             secColors[0] = Properties.ToolSettings.Default.setColor_sec01.CheckColorFor255();

@@ -311,8 +311,48 @@ namespace AgOpenGPS
             nudLookAhead.Value = (decimal)Properties.ToolSettings.Default.setVehicle_toolLookAheadOn;
             nudLookAheadOff.Value = (decimal)Properties.ToolSettings.Default.setVehicle_toolLookAheadOff;
             nudTurnOffDelay.Value = (decimal)Properties.ToolSettings.Default.setVehicle_toolOffDelay;
+            ShowToolTimes();
             //pictureBox3.Image = Resources.ToolLookaheadOn;
             //pictureBox4.Image = Resources.ToolLookaheadOff;
+        }
+
+        //The times that a connected implement says take the place of the settings here: show those, and where to change them.
+        private Label lblToolTimes;
+        private Timer toolTimesTimer;
+
+        private void ShowToolTimes()
+        {
+            if (lblToolTimes == null)
+            {
+                lblToolTimes = new Label { Font = new Font("Tahoma", 12F, FontStyle.Bold), ForeColor = Color.Black, BackColor = Color.Orange, TextAlign = System.Drawing.ContentAlignment.MiddleCenter };
+                tabTSettings.Controls.Add(lblToolTimes);
+                lblToolTimes.BringToFront();
+                toolTimesTimer = new Timer { Interval = 1000 };
+                toolTimesTimer.Tick += (s, e) => { if (tabTSettings.Visible) ShowToolTimes(); else toolTimesTimer.Stop(); };
+                Disposed += (s, e) => toolTimesTimer.Dispose();
+            }
+            lblToolTimes.SetBounds(tabTSettings.ClientSize.Width / 20, labelLookAheadTiming.Bottom + 2, tabTSettings.ClientSize.Width * 9 / 10, Math.Max(48, pictureBox3.Top - labelLookAheadTiming.Bottom - 6));
+
+            AgLibrary.Isobus.LiveGeometry.Times? times = mf.isobusTool.ToolTimes;
+            bool wasGiven = !nudLookAhead.Enabled;
+            nudLookAhead.Enabled = nudLookAheadOff.Enabled = nudTurnOffDelay.Enabled = times == null;
+            lblToolTimes.Visible = times != null;
+            if (times != null)
+            {
+                lblToolTimes.Text = $"Réglés dans l'outil : ouverture {times.Value.On:0.0##} s, fermeture {times.Value.Off:0.0##} s.\r\nChange-les sur son écran (VT).";
+                Show(nudLookAhead, times.Value.On);
+                Show(nudLookAheadOff, times.Value.Off);
+                Show(nudTurnOffDelay, 0);
+            }
+            else if (wasGiven)
+            {
+                Show(nudLookAhead, mf.tool.lookAheadOnSetting);
+                Show(nudLookAheadOff, mf.tool.lookAheadOffSetting);
+                Show(nudTurnOffDelay, mf.tool.turnOffDelay);
+            }
+            toolTimesTimer.Start();
+
+            void Show(NudlessNumericUpDown nud, double value) => nud.Value = Math.Max(nud.Minimum, Math.Min(nud.Maximum, (decimal)value));
         }
 
         private void tabTSettings_Leave(object sender, EventArgs e)
@@ -663,6 +703,7 @@ namespace AgOpenGPS
             mf.btnSectionMasterAuto.Image = Properties.Resources.SectionMasterOff;
 
             nudMinCoverage.Value = (decimal)Properties.ToolSettings.Default.setVehicle_minCoverage;
+            ShowCloseCoverage();
 
             if (mf.tool.isSectionsNotZones)
             {
@@ -1288,6 +1329,50 @@ namespace AgOpenGPS
                 mf.vehicle.slowSpeedCutoff = speedKmh;
                 Properties.ToolSettings.Default.setVehicle_slowSpeedCutoff = speedKmh;
             }
+        }
+
+        //Beside the coverage, which opens a section: the one that closes it.
+        private NudlessNumericUpDown nudCloseCoverage;
+        private Label lblOpenCoverage, lblCloseCoverage;
+
+        private void ShowCloseCoverage()
+        {
+            if (nudCloseCoverage == null)
+            {
+                Rectangle at = nudMinCoverage.Bounds;
+                int width = at.Width * 85 / 100, middle = at.Left + at.Width / 2, gap = at.Width / 12;
+                nudCloseCoverage = new NudlessNumericUpDown
+                {
+                    Name = "nudCloseCoverage", Minimum = nudMinCoverage.Minimum, Maximum = 100, InterceptArrowKeys = false, ReadOnly = true, BackColor = nudMinCoverage.BackColor,
+                    TextAlign = HorizontalAlignment.Center, Font = nudMinCoverage.Font, Anchor = nudMinCoverage.Anchor,
+                };
+                nudCloseCoverage.Controls[0].Enabled = false;
+                nudMinCoverage.SetBounds(middle - gap - width, at.Top, width, at.Height);
+                nudCloseCoverage.SetBounds(middle + gap, at.Top, width, at.Height);
+                nudCloseCoverage.Click += (s, e) =>
+                {
+                    if (!nudCloseCoverage.ShowKeypad(this)) return;
+                    mf.tool.closeCoverage = (int)nudCloseCoverage.Value;
+                    Properties.ToolSettings.Default.setVehicle_closeCoverage = mf.tool.closeCoverage;
+                    if (nudCloseCoverage.Value < nudMinCoverage.Value) mf.TimedMessageBox(4000, "Couverture", "Plus petit que pour ouvrir : c'est la valeur pour ouvrir qui sert aux deux.");
+                };
+                lblOpenCoverage = new Label { Text = "pour ouvrir" };
+                lblCloseCoverage = new Label { Text = "pour fermer" };
+                foreach (var pair in new[] { new { Label = lblOpenCoverage, Of = nudMinCoverage }, new { Label = lblCloseCoverage, Of = nudCloseCoverage } })
+                {
+                    pair.Label.Font = new Font("Tahoma", 12F);
+                    pair.Label.ForeColor = Color.Black;
+                    pair.Label.BackColor = Color.Transparent;
+                    pair.Label.TextAlign = System.Drawing.ContentAlignment.TopCenter;
+                    pair.Label.Anchor = nudMinCoverage.Anchor;
+                    pair.Label.SetBounds(pair.Of.Left - gap / 2, pair.Of.Bottom + 4, pair.Of.Width + gap, 28);
+                }
+                tabTSections.Controls.AddRange(new Control[] { nudCloseCoverage, lblOpenCoverage, lblCloseCoverage });
+            }
+            nudCloseCoverage.Value = Math.Max(nudCloseCoverage.Minimum, Math.Min(100, (decimal)Properties.ToolSettings.Default.setVehicle_closeCoverage));
+
+            //a spreader with an opening and a closing line decides by those
+            nudCloseCoverage.Visible = lblOpenCoverage.Visible = lblCloseCoverage.Visible = !mf.isobusTool.HasLines;
         }
 
         private void nudMinCoverage_Click(object sender, EventArgs e)
