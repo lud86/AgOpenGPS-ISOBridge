@@ -231,6 +231,7 @@ namespace AgOpenGPS
             AddHeader(right, "── Work Switch");
             AddRow(right, "Steer Work Switch", tsDefault.setF_isSteerWorkSwitchEnabled, ts.setF_isSteerWorkSwitchEnabled);
             AddRow(right, "Min Coverage", tsDefault.setVehicle_minCoverage, ts.setVehicle_minCoverage);
+            AddRow(right, "Close Coverage", tsDefault.setVehicle_closeCoverage, ts.setVehicle_closeCoverage);
         }
 
         // ── Environment: L = Display/Menu, M = AutoSteer + UTurn + GPS, R = Sound + Global + Work Switch ──
