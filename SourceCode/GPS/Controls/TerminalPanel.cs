@@ -25,6 +25,7 @@ namespace AgOpenGPS.Controls
 
             View = new TerminalView(painter) { Dock = DockStyle.Fill };
             View.Key += (isButton, id, state) => terminal.Engine?.Press(isButton, id, state);
+            View.Touched += what => AgLibrary.Logging.Log.EventWriter("Terminal: " + what);
             View.Field += id => terminal.Engine?.Select(id);
 
             var bar = new Panel { Dock = DockStyle.Top, Height = BarHeight };
@@ -84,7 +85,15 @@ namespace AgOpenGPS.Controls
                 var b = new Button { Size = new Size(50, 46), FlatStyle = FlatStyle.Flat, Margin = new Padding(2, 4, 2, 4), BackColor = isActive ? Color.DarkOrange : Color.DimGray, TabStop = false };
                 b.FlatAppearance.BorderSize = 0;
                 if (w["items"] != null) b.Paint += (s, e) => painter.Paint(e.Graphics, new RectangleF(4, 4, b.Width - 8, b.Height - 8), (float)w["w"], (float)w["h"], (string)w["bg"], w["items"]);
-                else b.Text = (string)w["address"];
+                else
+                {
+                    //its screens aren't there yet: how far they are, not a bus address that says nothing to the operator
+                    string state = (string)w["state"];
+                    b.Font = new Font("Tahoma", 10F, FontStyle.Bold);
+                    b.ForeColor = Color.White;
+                    if (state != "ready") b.Width = 78;
+                    b.Text = state == "transferring" ? (int)w["progress"] + " %" : state == "failed" ? "Échec" : state == "ready" ? (string)w["address"] : "Attente";
+                }
                 b.Click += (s, e) => terminal.Engine?.Activate(name);
                 implements.Controls.Add(b);
             }

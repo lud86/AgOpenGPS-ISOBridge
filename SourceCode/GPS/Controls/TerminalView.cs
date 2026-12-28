@@ -156,6 +156,8 @@ namespace AgOpenGPS.Controls
         protected override void OnMouseDown(MouseEventArgs e)
         {
             base.OnMouseDown(e);
+            downAt = Environment.TickCount;
+            Tell("+mouse " + e.Button);
             if (e.Button == MouseButtons.Left) Down(e.Location);
         }
 
@@ -218,8 +220,36 @@ namespace AgOpenGPS.Controls
         {
             if (!isDown) return;
             isDown = false;
+            Tell("key " + downId + " " + state);
             Key?.Invoke(isDownButton, downId, state);
             Invalidate();
+        }
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool SetProp(IntPtr window, string name, IntPtr value);
+        [DllImport("user32.dll")] private static extern bool SetWindowFeedbackSetting(IntPtr window, int feedback, uint flags, uint size, ref int isOn);
+
+        [StructLayout(LayoutKind.Sequential)] private struct GestureConfig { public int Id, Want, Block; }
+        [DllImport("user32.dll")] private static extern bool SetGestureConfig(IntPtr window, int reserved, int count, ref GestureConfig config, int size);
+
+        /// <summary>What the operator's fingers do, for the log: a key that isn't held as it should be can be found out.</summary>
+        public event Action<string> Touched;
+        private long downAt;
+        private void Tell(string what) => Touched?.Invoke(what + (what.StartsWith("+") ? "" : $" after {Environment.TickCount - downAt} ms"));
+
+        //no waiting for a press-and-hold here, and none of its pictures: this window has no right click
+        protected override void OnHandleCreated(EventArgs e)
+        {
+            base.OnHandleCreated(e);
+            try
+            {
+                SetProp(Handle, "MicrosoftTabletPenServiceProperty", (IntPtr)(0x1 | 0x8 | 0x10 | 0x10000));
+                var none = new GestureConfig { Block = 1 }; //all gestures
+                SetGestureConfig(Handle, 0, 1, ref none, Marshal.SizeOf(typeof(GestureConfig)));
+                int off = 0;
+                for (int feedback = 1; feedback <= 11; feedback++) SetWindowFeedbackSetting(Handle, feedback, 0, sizeof(int), ref off);
+            }
+            catch (EntryPointNotFoundException) { } //Windows 7
+            catch (DllNotFoundException) { }
         }
 
         [DllImport("user32.dll")] private static extern bool GetPointerType(uint pointer, out int type);
@@ -238,6 +268,8 @@ namespace AgOpenGPS.Controls
                 if (!GetPointerType(pointer, out int type) || type != touch && type != pen) return false;
                 if ((flags & primary) == 0 || finger != 0) return true; //a second finger
                 finger = pointer;
+                downAt = Environment.TickCount;
+                Tell("+finger");
                 Down(PlaceOf(m.LParam));
                 if (isDown) downPlace.Inflate(slack, slack); //a finger rolls a little
                 return true;
