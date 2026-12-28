@@ -23,7 +23,7 @@ namespace AgOpenGPS
     public sealed class CRateMap : IDisposable
     {
         //low to high; colours that stay apart, by day and by night and under the worked area
-        private static readonly Color[] Colours =
+        internal static readonly Color[] Colours =
         {
             Color.FromArgb(0xd7, 0x30, 0x27), Color.FromArgb(0xfc, 0x8d, 0x59), Color.FromArgb(0xfe, 0xe0, 0x8b), Color.FromArgb(0xd9, 0xef, 0x8b),
             Color.FromArgb(0x67, 0xa9, 0xcf), Color.FromArgb(0x21, 0x66, 0xac), Color.FromArgb(0x5e, 0x3c, 0x99),
@@ -52,8 +52,18 @@ namespace AgOpenGPS
 
         public RateMapService Service { get; }
 
+        /// <summary>A prescription map lies under the worked area.</summary>
+        public bool IsPictured => painted != null;
+
         /// <summary>The doser whose map is drawn: the one chosen on the page.</summary>
         public string Shown { get; set; } = "";
+
+        /// <summary>A doser chosen on the page; where several work the same ground, the rate applied shows for the same one.</summary>
+        public void Choose(RateMapService.DoserState doser)
+        {
+            Shown = doser.Key;
+            mf.appliedMap.Choose(doser);
+        }
 
         public void Heard(byte[] data) => Service.Heard(data);
 

@@ -2081,6 +2081,7 @@ namespace AgOpenGPS
                             triStrip[j].numTriangles = 0;
                         }
                         patchSaveList?.Clear();
+                        appliedMap.PutAway();
 
                         //delete all worked Lanes too
                         foreach (CTrk TrackItem in trk.gArr)

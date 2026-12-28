@@ -39,6 +39,9 @@ namespace AgIO
         // ---- What the implement says of its sections (a spreader's pattern), heard on the ISOBridge next to the TC ----
         public Action<byte[]> SendImplementToAog;             // set by FormLoop: the data of PGN 248
         private readonly LiveGeometry implementGeometry = new LiveGeometry();
+        private readonly LiveRates implementRates = new LiveRates();
+        private volatile bool ratesHeard;
+        private DateTime lastRatesSentUtc = DateTime.MinValue;
         private IsoBridgeClient implementListener;
         private volatile bool implementChanged;
         private DateTime lastImplementSentUtc = DateTime.MinValue;
@@ -49,7 +52,12 @@ namespace AgIO
             try
             {
                 implementListener = new IsoBridgeClient(System.Net.IPAddress.Parse(ip), "AgIO-epandeur",
-                    (id, packet, at, length) => { if (length == 8 && implementGeometry.Heard(id, packet, at)) implementChanged = true; });
+                    (id, packet, at, length) =>
+                    {
+                        if (length != 8) return;
+                        if (implementRates.Heard(id, packet, at)) ratesHeard = true;
+                        else if (implementGeometry.Heard(id, packet, at)) implementChanged = true;
+                    });
             }
             catch (System.Net.Sockets.SocketException ex) { AppendLog(">>> Ecoute de l'outil impossible : " + ex.Message); }
         }
@@ -59,12 +67,20 @@ namespace AgIO
             implementListener?.Dispose();
             implementListener = null;
             implementGeometry.Clear();
+            implementRates.Clear();
         }
 
         // At once after a change (when the implement has finished saying it), and every 2 s for an AgOpenGPS started later
         private void SendImplement()
         {
             if (implementListener == null) return;
+            // The rates it applies: about once a second, for the map of what was applied
+            if (ratesHeard && (DateTime.UtcNow - lastRatesSentUtc).TotalMilliseconds >= 400)
+            {
+                ratesHeard = false;
+                lastRatesSentUtc = DateTime.UtcNow;
+                foreach (byte[] message in implementRates.Pack()) SendImplementToAog?.Invoke(message);
+            }
             bool due = (DateTime.UtcNow - lastImplementSentUtc).TotalSeconds >= 2;
             if (!due && !(implementChanged && implementGeometry.Quiet)) return;
             implementChanged = false;

@@ -123,7 +123,8 @@ namespace AgOpenGPS.Forms.Isobus
         private void ShowState()
         {
             List<RateMapService.DoserState> dosers = map.Service.State();
-            d = dosers.FirstOrDefault(x => x.Key == map.Shown) ?? dosers.FirstOrDefault();
+            d = dosers.FirstOrDefault(x => x.Key == map.Shown) ?? dosers.FirstOrDefault(x => x.On)
+                ?? dosers.FirstOrDefault(x => x.Short == DoserNames.Both || x.Short == DoserNames.Whole) ?? dosers.FirstOrDefault();
             if (d != null) map.Shown = d.Key;
             ShowTabs(dosers);
             page.Enabled = d != null && !isReading;
@@ -189,10 +190,10 @@ namespace AgOpenGPS.Forms.Isobus
                 string key = x.Key;
                 var b = new Button
                 {
-                    Text = (x.On ? "● " : "") + (x.Name != "" ? x.Name : x.Tool), Size = new Size(Math.Max(110, 450 / Math.Max(1, Math.Min(4, dosers.Count)) - 6), 46), FlatStyle = FlatStyle.Flat,
+                    Text = (x.On ? "● " : "") + (x.Short != "" ? x.Short : x.Tool), Size = new Size(Math.Max(110, 450 / Math.Max(1, Math.Min(4, dosers.Count)) - 6), 46), FlatStyle = FlatStyle.Flat,
                     BackColor = key == map.Shown ? Color.DarkOrange : x.On ? Color.LightGreen : Color.Gainsboro, Margin = new Padding(2), AutoEllipsis = true,
                 };
-                b.Click += (s, e) => { map.Shown = key; said = ""; ShowState(); };
+                b.Click += (s, e) => { map.Choose(x); said = ""; ShowState(); };
                 tabs.Controls.Add(b);
             }
         }

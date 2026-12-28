@@ -164,7 +164,9 @@ EndPoint epAgIO = new IPEndPoint(IPAddress.Parse("127.255.255.255"), 17777);
 
 #### PGN 0xF8 (248) - ISOBUS Implement Geometry (AgIO→AOG)
 
-What the implement says of its sections, heard by AgIO on the ISOBridge (UDP 9200): after a change, and every 2 s.
+What the implement says of its sections, heard by AgIO on the ISOBridge (UDP 9200): after a change, and every 2 s. The address claims come first: a known implement is picked again on its claim alone.
+
+The rates it says it applies (DDI 2, 7 and 12: volume, mass, count per area, any element) come in messages of their own, about once a second. AgOpenGPS makes the map of what was applied from them (`<field>/applied/`).
 
 **Length:** n x 12 data bytes, 20 frames at most
 

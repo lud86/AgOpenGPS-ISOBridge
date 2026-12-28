@@ -97,6 +97,8 @@ namespace AgOpenGPS
             isobusTool.Tick();
             terminal.Tick();
             rateMap.Tick();
+            appliedMap.Tick();
+            ShowAppliedLegend();
 
             if (sentenceCounter == 19)
             {

@@ -18,7 +18,7 @@ namespace AgLibrary.Tests.Isobus
     {
         // ---- A description, as the implement sends it ----
 
-        private sealed class Pool
+        internal sealed class Pool
         {
             private readonly MemoryStream _b = new MemoryStream();
             private int _id = 1, _number;
@@ -375,6 +375,29 @@ namespace AgLibrary.Tests.Isobus
             Run(s, 16);
             Assert.That(s.Lines?.On, opens == null ? (NUnit.Framework.Constraints.IResolveConstraint)Is.Null : Is.EqualTo(opens).Within(0.001));
             Assert.That(s.Lines?.Off, closes == null ? (NUnit.Framework.Constraints.IResolveConstraint)Is.Null : Is.EqualTo(closes).Within(0.001));
+        }
+
+        [Test]
+        public void A_known_implement_is_recognised_by_its_address_claim()
+        {
+            var numbers = new List<int>();
+            Write(7, Spreader(numbers).Bytes);
+            var s = Service();
+            for (int i = 0; i < 16; i++) { s.Live.Heard(0x0CCB81A0, Value(numbers[i], 134, Yara[i < 8 ? i : 15 - i])); s.Live.Heard(0x0CCB81A0, Value(numbers[i], 135, -16875 + 2250 * i)); s.Live.Heard(0x0CCB81A0, Value(numbers[i], 67, 2250)); }
+            Run(s, 16);
+            string tool = _host.ActiveTool;
+            Assert.That(s.Profile, Is.EqualTo(tool));
+
+            _host.ActiveTool = "Default";
+            var next = Service();
+            next.Tick();
+            Assert.That(_host.ActiveTool, Is.EqualTo("Default"), "it isn't on the bus");
+            next.Live.Heard(0x18EEFFA0, BitConverter.GetBytes(7ul));
+            next.Tick();
+            Assert.That(_host.ActiveTool, Is.EqualTo(tool), "no task controller heard yet");
+            _host.ActiveTool = "Default";
+            next.Tick();
+            Assert.That(_host.ActiveTool, Is.EqualTo("Default"), "the operator's choice stands");
         }
 
         // ---- The bridge ----

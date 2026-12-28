@@ -329,6 +329,9 @@ namespace AgOpenGPS
                         }
                     }
 
+                    //its colours by the rate an ISOBUS implement applied
+                    appliedMap.Draw(frustum);
+
                     if (tram.displayMode != 0) tram.DrawTram();
 
                     GL.PolygonMode(MaterialFace.Front, PolygonMode.Fill);

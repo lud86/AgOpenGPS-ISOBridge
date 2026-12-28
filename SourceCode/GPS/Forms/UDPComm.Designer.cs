@@ -266,6 +266,7 @@ namespace AgOpenGPS
                     case 0xF8: // what the ISOBUS implement says of its sections, from AgIO
                         {
                             isobusTool.Service?.Live.Unpack(data, 5, data[4]);
+                            isobusTool.Service?.Rates.Unpack(data, 5, data[4]);
                             break;
                         }
 

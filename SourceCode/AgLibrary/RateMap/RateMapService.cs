@@ -532,6 +532,9 @@ namespace AgLibrary.RateMap
         /// <summary>A copy of a doser's state, for the page.</summary>
         public sealed class DoserState
         {
+            /// <summary>Short: what tells it from the others of its implement.</summary>
+            public string Short;
+            public int Element, RateDdi;
             public string Key, Name, Tool, Notice, Where, Unit, MapName = "";
             public int State, Version, Column, Zones;
             public bool On, Ours, Applying;
@@ -551,13 +554,13 @@ namespace AgLibrary.RateMap
         {
             lock (_lock)
             {
-                return _elements.Where(e => _dosers.ContainsKey(e.Key)).Select(e => _dosers[e.Key])
+                var list = _elements.Where(e => _dosers.ContainsKey(e.Key)).Select(e => _dosers[e.Key])
                     .Concat(_dosers.Values.Where(d => d.On && d.Now == null)).Select(d =>
                     {
                         var range = d.Map?.Data.Range(d.Column);
                         return new DoserState
                         {
-                            Key = d.Key, Name = d.Now?.Label ?? "", Tool = d.Now?.Implement ?? "", State = d.Now?.State ?? 0,
+                            Element = d.Now?.Number ?? -1, RateDdi = d.Ddi, Key = d.Key, Name = d.Now?.Label ?? "", Tool = d.Now?.Implement ?? "", State = d.Now?.State ?? 0,
                             Ours = d.On && d.Now?.Resolved == d.Channel, Applying = d.Now?.Applying == true, On = d.On, Notice = d.Notice, Where = d.Where,
                             Version = d.Version, Unit = d.Unit.Id, Units = RateUnit.All.Where(u => u.Ddi == d.Ddi).Select(u => u.Id).ToArray(),
                             Percent = d.Percent, Manual = d.Manual, NoValue = d.NoValue, Map = d.Map, Column = d.Column,
@@ -566,6 +569,13 @@ namespace AgLibrary.RateMap
                             Actual = d.On && _now() - d.ActualAt < 3000 ? d.Actual : null,
                         };
                     }).ToList();
+                foreach (var tool in list.GroupBy(d => d.Tool))
+                {
+                    var names = DoserNames.Short(tool.Select(d => d.Name).ToList());
+                    int i = 0;
+                    foreach (var d in tool) d.Short = names[i++];
+                }
+                return list;
             }
         }
     }

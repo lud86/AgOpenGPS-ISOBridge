@@ -278,6 +278,7 @@ namespace AgOpenGPS
 
         //variable rate from prescription maps
         public CRateMap rateMap;
+        public CAppliedMap appliedMap;
 
         /// <summary>
         /// Smart WAS Calibration for intelligent WAS zero point determination
@@ -416,6 +417,7 @@ namespace AgOpenGPS
             isobusTool = new CIsobusTool(this);
             terminal = new CTerminal(this);
             rateMap = new CRateMap(this);
+            appliedMap = new CAppliedMap(this);
 
             //Smart WAS Calibration system
             smartWAS = new CSmartWAS(this);
@@ -1235,6 +1237,7 @@ namespace AgOpenGPS
         //close the current job
         public void JobClose()
         {
+            appliedMap.Close();
             recPath.resumeState = 0;
             btnResumePath.Image = Properties.Resources.pathResumeStart;
             recPath.currentPositonIndex = 0;

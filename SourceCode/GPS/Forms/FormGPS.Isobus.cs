@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Windows.Forms;
 using AgOpenGPS.Controls;
+using AgOpenGPS.Forms.Isobus;
 
 namespace AgOpenGPS
 {
@@ -11,6 +12,7 @@ namespace AgOpenGPS
         private const int TopBarHeight = 50;
         private int terminalWidth;
         private Button btnTerminal, btnRateMap;
+        private AppliedLegend appliedLegend;
 
         /// <summary>The window's width without the terminal: what the map and its buttons share.</summary>
         public int MapWidth => Width - terminalWidth;
@@ -23,8 +25,11 @@ namespace AgOpenGPS
             btnRateMap.Click += (s, e) => rateMap.ShowForm();
             btnRateMap.Visible = false;
             Controls.Add(terminal.Panel);
+            appliedLegend = new AppliedLegend { Visible = false };
+            appliedLegend.Click += (s, e) => { using (var f = new FormApplied(this)) f.ShowDialog(this); };
+            Controls.Add(appliedLegend);
             SizeChanged += (s, e) => LayoutTerminal();
-            FormClosed += (s, e) => { rateMap.Dispose(); terminal.Dispose(); };
+            FormClosed += (s, e) => { appliedMap.Close(); rateMap.Dispose(); terminal.Dispose(); };
         }
 
         private Button MakeTopButton(string text, int left)
@@ -63,6 +68,27 @@ namespace AgOpenGPS
             flp1.Left += by;
             PanelsAndOGLSize();
             if (isGPSPositionInitialized) SetZoom();
+        }
+
+        //at the bottom of the map, above the simulator's bar
+        private void ShowAppliedLegend()
+        {
+            if (appliedLegend == null) return;
+            //several products over each other: the choice stays at hand, whatever is on the ground
+            bool isChoice = isJobStarted && appliedMap.Products.Count > 1;
+            bool isColoured = appliedMap.IsShown, isShown = isColoured || isChoice;
+            if (isShown)
+            {
+                appliedLegend.Set(isColoured ? appliedMap.Scale : default(AgLibrary.RateMap.AppliedMap.Scale), appliedMap.Ddi, isChoice ? appliedMap.Product : "");
+                int height = (isColoured ? 46 : 0) + (isChoice ? 30 : 0);
+                //above whatever lies at the bottom of the map; the zoom of the sections stays readable at its left
+                int bottom = oglMain.Bottom;
+                foreach (Control c in new Control[] { panelSim, btnSection1Man, btnZone1 }) if (c.Visible && c.Top > oglMain.Top + oglMain.Height / 2) bottom = Math.Min(bottom, c.Top);
+                appliedLegend.SetBounds(oglMain.Left + 56, bottom - height - 6, Math.Min(360, oglMain.Width - 64), height);
+            }
+            if (appliedLegend.Visible == isShown) return;
+            appliedLegend.Visible = isShown;
+            if (isShown) appliedLegend.BringToFront();
         }
 
         /// <summary>There is an implement that takes a rate.</summary>

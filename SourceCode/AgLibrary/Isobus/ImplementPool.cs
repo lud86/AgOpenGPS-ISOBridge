@@ -22,15 +22,17 @@ namespace AgLibrary.Isobus
     /// <summary>A part of the implement with its sections (a boom, one half of a spreader, one product's metering).</summary>
     public sealed class PoolBoom
     {
-        public PoolBoom(string name, int? x, int? y, int? width, IReadOnlyList<PoolSection> sections)
-        { Name = name; X = x; Y = y; Width = width; Sections = sections; }
+        public PoolBoom(string name, int? x, int? y, int? width, IReadOnlyList<PoolSection> sections, IReadOnlyList<int> numbers = null)
+        { Name = name; X = x; Y = y; Width = width; Sections = sections; Numbers = numbers ?? new int[0]; }
         public string Name { get; }
         public int? X { get; }
         public int? Y { get; }
         public int? Width { get; }
         public IReadOnlyList<PoolSection> Sections { get; }
-        public PoolBoom With(IReadOnlyList<PoolSection> sections) => new PoolBoom(Name, X, Y, Width, sections);
-        public PoolBoom WithWidth(int width) => new PoolBoom(Name, X, Y, width, Sections);
+        /// <summary>Its device element number, then those it is a part of, the nearest first.</summary>
+        public IReadOnlyList<int> Numbers { get; }
+        public PoolBoom With(IReadOnlyList<PoolSection> sections) => new PoolBoom(Name, X, Y, Width, sections, Numbers);
+        public PoolBoom WithWidth(int width) => new PoolBoom(Name, X, Y, width, Sections, Numbers);
     }
 
     /// <summary>
@@ -43,8 +45,10 @@ namespace AgLibrary.Isobus
         private const int TypeFunction = 2, TypeSection = 4, TypeConnector = 6;
         private const int OffsetX = 134, OffsetY = 135, ActualWidth = 67, DefaultWidth = 68, MaximumWidth = 70, ConnectorType = 157;
 
-        public ImplementPool(ulong name, string designator, int connector, int? connectorX, IReadOnlyList<PoolBoom> booms, int connectorNumber)
-        { Name = name; Designator = designator; Connector = connector; ConnectorX = connectorX; Booms = booms; ConnectorNumber = connectorNumber; }
+        private readonly IReadOnlyList<Element> _elements;
+
+        private ImplementPool(ulong name, string designator, int connector, int? connectorX, IReadOnlyList<PoolBoom> booms, int connectorNumber, IReadOnlyList<Element> elements)
+        { _elements = elements; Name = name; Designator = designator; Connector = connector; ConnectorX = connectorX; Booms = booms; ConnectorNumber = connectorNumber; }
 
         public ulong Name { get; }
         public string Designator { get; }
@@ -54,7 +58,38 @@ namespace AgLibrary.Isobus
         public int ConnectorNumber { get; }
         public int SectionCount => Booms.Sum(b => b.Sections.Count);
         public IEnumerable<PoolSection> AllSections => Booms.SelectMany(b => b.Sections);
-        public ImplementPool With(IReadOnlyList<PoolBoom> booms, int? connectorX) => new ImplementPool(Name, Designator, Connector, connectorX, booms, ConnectorNumber);
+        public ImplementPool With(IReadOnlyList<PoolBoom> booms, int? connectorX) => new ImplementPool(Name, Designator, Connector, connectorX, booms, ConnectorNumber, _elements);
+
+        // ---- Any of its elements, by number ----
+
+        private Element Find(int number) => _elements.FirstOrDefault(e => e.Number == number);
+        private Element ParentOf(Element e) => e.Parent == 0 || e.Parent == e.Id ? null : _elements.FirstOrDefault(o => o.Id == e.Parent);
+        public bool Knows(int number) => Find(number) != null;
+        public string NameOf(int number) => Find(number)?.Name ?? "";
+        /// <summary>Its place in the description.</summary>
+        public int OrderOf(int number) { for (int i = 0; i < _elements.Count; i++) if (_elements[i].Number == number) return i; return int.MaxValue; }
+        public int DepthOf(int number) { int n = 0; for (var e = Find(number); e != null && n < 20; e = ParentOf(e)) n++; return n; }
+        /// <summary>It is a part, however far down, of the other.</summary>
+        public bool IsWithin(int number, int of)
+        {
+            var e = Find(number);
+            for (int n = 0; e != null && n < 20; n++) { e = ParentOf(e); if (e != null && e.Number == of) return true; }
+            return false;
+        }
+        /// <summary>The sections an element works for, by their order in <see cref="AllSections"/>: its own, or, for a bin or
+        /// anything else without sections, those of what it is a part of. An implement without sections counts as one.</summary>
+        public IReadOnlyList<int> Covers(int number)
+        {
+            if (SectionCount == 0) return new[] { 0 };
+            var all = AllSections.Select(s => s.Number).ToList();
+            var e = Find(number);
+            for (int n = 0; e != null && n < 20; e = ParentOf(e), n++)
+            {
+                var its = Enumerable.Range(0, all.Count).Where(i => all[i] == e.Number || IsWithin(all[i], e.Number)).ToList();
+                if (its.Count > 0 || e.Type == TypeSection) return its;
+            }
+            return new int[0];
+        }
 
         private sealed class Element
         {
@@ -123,7 +158,13 @@ namespace AgLibrary.Isobus
             int? Width(Element e) { int? w = Value(e, ActualWidth, DefaultWidth, MaximumWidth); return w > 0 ? w : null; }
             List<PoolSection> Sections(Element e) => elements.Where(s => s.Type == TypeSection && s.Parent == e.Id)
                 .Select(s => new PoolSection(Value(s, OffsetX), Value(s, OffsetY), Width(s), s.Number)).ToList();
-            PoolBoom Boom(Element e) => new PoolBoom(e.Name, Value(e, OffsetX), Value(e, OffsetY), Width(e), Sections(e));
+            List<int> Numbers(Element e)
+            {
+                var numbers = new List<int>();
+                for (; e != null && numbers.Count < 10; e = elements.FirstOrDefault(o => o.Id == e.Parent && o.Id != 0)) numbers.Add(e.Number);
+                return numbers;
+            }
+            PoolBoom Boom(Element e) => new PoolBoom(e.Name, Value(e, OffsetX), Value(e, OffsetY), Width(e), Sections(e), Numbers(e));
 
             var booms = new List<PoolBoom>();
             var root = elements.FirstOrDefault(e => e.Parent == 0 && e.Id != 0);
@@ -140,7 +181,7 @@ namespace AgLibrary.Isobus
             }
             var connector = elements.FirstOrDefault(e => e.Type == TypeConnector);
             int kind = elements.Select(e => Value(e, ConnectorType)).FirstOrDefault(c => c != null) ?? 0;
-            return new ImplementPool(name, designator.Trim('\0', ' '), kind, connector == null ? null : Value(connector, OffsetX), booms, connector?.Number ?? -1);
+            return new ImplementPool(name, designator.Trim('\0', ' '), kind, connector == null ? null : Value(connector, OffsetX), booms, connector?.Number ?? -1, elements);
         }
 
         private static InvalidDataException Bad() => new InvalidDataException("Not an implement description");
