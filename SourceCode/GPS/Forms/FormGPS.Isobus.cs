@@ -73,13 +73,13 @@ namespace AgOpenGPS
             if (isGPSPositionInitialized) SetZoom();
         }
 
-        //The ISOBUS button of the right-hand bar is only there with a field open, and the implement's tool can only be
-        //changed without one.
+        //A plain touch, with or without a field: the ISOBUS button of the right-hand bar needs a field open and a right
+        //click, which a touch screen may not give, and the implement's tool can only be changed without a field.
         private void ShowImplementButton()
         {
             if (btnImplement == null) return;
             AgLibrary.Isobus.IsobusToolService service = isobusTool.Service;
-            btnImplement.Visible = !isJobStarted && service != null && service.Name != "";
+            btnImplement.Visible = service != null && service.Name != "";
             btnImplement.Left = btnRateMap.Visible ? btnRateMap.Left - 70 : btnRateMap.Left;
             btnImplement.BackColor = service != null && service.Changed ? Color.Orange : Color.Gainsboro;
         }
