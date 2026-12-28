@@ -131,7 +131,7 @@ namespace AgOpenGPS.Forms
             if (cboxLines.Checked && !mf.isobusTool.IsLinesUsed) warning += "L'engrais a changé : recopie les lignes verte et rouge. En attendant, elles ne servent pas.\r\n";
             else if (service.InUse && service.Behind != null && !mf.isobusTool.HasLines)
                 warning += "Points d'activation et d'arrêt pas encore reçus : ouvre la page de l'engrais dans l'épandeur.\r\n";
-            if (service.Changed) warning += "La largeur de l'outil a changé : appuie sur « Mettre à jour ».\r\n";
+            if (service.Changed) warning += "La description de l'outil a changé : appuie sur « Mettre à jour ».\r\n";
             if (service.InUse && !mf.tool.isToolTrailing && Math.Abs(mf.tool.hitchLength) > CIsobusTool.LongestAxleToHitch)
                 warning += "Essieu - attelage trop long : mets la distance de l'essieu arrière aux rotules. La nappe s'ajoute derrière.\r\n";
             LiveGeometry.Times? delays = service.Delays;

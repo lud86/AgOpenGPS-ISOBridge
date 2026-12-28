@@ -11,7 +11,7 @@ namespace AgOpenGPS
     {
         private const int TopBarHeight = 50;
         private int terminalWidth;
-        private Button btnTerminal, btnRateMap;
+        private Button btnTerminal, btnRateMap, btnImplement;
         private AppliedLegend appliedLegend;
 
         /// <summary>The window's width without the terminal: what the map and its buttons share.</summary>
@@ -24,6 +24,9 @@ namespace AgOpenGPS
             btnRateMap = MakeTopButton("Dose", panelControlBox.Left - 142);
             btnRateMap.Click += (s, e) => rateMap.ShowForm();
             btnRateMap.Visible = false;
+            btnImplement = MakeTopButton("Outil", panelControlBox.Left - 212);
+            btnImplement.Click += (s, e) => isobusTool.ShowForm();
+            btnImplement.Visible = false;
             Controls.Add(terminal.Panel);
             appliedLegend = new AppliedLegend { Visible = false };
             appliedLegend.Click += (s, e) => { using (var f = new FormApplied(this)) f.ShowDialog(this); };
@@ -68,6 +71,17 @@ namespace AgOpenGPS
             flp1.Left += by;
             PanelsAndOGLSize();
             if (isGPSPositionInitialized) SetZoom();
+        }
+
+        //The ISOBUS button of the right-hand bar is only there with a field open, and the implement's tool can only be
+        //changed without one.
+        private void ShowImplementButton()
+        {
+            if (btnImplement == null) return;
+            AgLibrary.Isobus.IsobusToolService service = isobusTool.Service;
+            btnImplement.Visible = !isJobStarted && service != null && service.Name != "";
+            btnImplement.Left = btnRateMap.Visible ? btnRateMap.Left - 70 : btnRateMap.Left;
+            btnImplement.BackColor = service != null && service.Changed ? Color.Orange : Color.Gainsboro;
         }
 
         //at the bottom of the map, above the simulator's bar

@@ -99,6 +99,7 @@ namespace AgOpenGPS
             rateMap.Tick();
             appliedMap.Tick();
             ShowAppliedLegend();
+            ShowImplementButton();
 
             if (sentenceCounter == 19)
             {
