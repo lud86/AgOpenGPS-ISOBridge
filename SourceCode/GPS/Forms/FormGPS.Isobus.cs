@@ -42,6 +42,9 @@ namespace AgOpenGPS
                 Text = text, Location = new Point(left, 6), Size = new Size(64, 38), Anchor = AnchorStyles.Top | AnchorStyles.Right,
                 FlatStyle = FlatStyle.Flat, BackColor = Color.Gainsboro, ForeColor = Color.Black, Font = new Font("Tahoma", 13F, FontStyle.Bold), TabStop = false,
             };
+            //as wide as its text, whatever the scale of the screen; black in the night colours as well
+            b.Width = Math.Max(64, TextRenderer.MeasureText(text, b.Font).Width + 14);
+            b.ForeColorChanged += (s, e) => { if (b.ForeColor != Color.Black) b.ForeColor = Color.Black; };
             Controls.Add(b);
             b.BringToFront();
             return b;
@@ -80,7 +83,13 @@ namespace AgOpenGPS
             if (btnImplement == null) return;
             AgLibrary.Isobus.IsobusToolService service = isobusTool.Service;
             btnImplement.Visible = service != null && service.Name != "";
-            btnImplement.Left = btnRateMap.Visible ? btnRateMap.Left - 70 : btnRateMap.Left;
+            int right = panelControlBox.Left - 8;
+            foreach (Button b in new[] { btnTerminal, btnRateMap, btnImplement })
+            {
+                if (!b.Visible) continue;
+                if (b.Left != right - b.Width) b.Left = right - b.Width;
+                right = b.Left - 6;
+            }
             btnImplement.BackColor = service != null && service.Changed ? Color.Orange : Color.Gainsboro;
         }
 
