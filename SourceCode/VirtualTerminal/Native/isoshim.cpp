@@ -1124,6 +1124,14 @@ isobus::NAME makeName(isobus::NAME::Function function, std::uint32_t identity, s
 	return name;
 }
 
+// A NAME that loses address contention to a tractor's or an implement maker's terminal (the lowest NAME wins): that
+// one keeps its address, whichever starts first, and ours takes a free one.
+isobus::NAME makeTerminalName(const isoshim_vt_config &c) {
+	auto name = makeName(isobus::NAME::Function::VirtualTerminal, c.identity, c.manufacturer, c.function_instance);
+	name.set_device_class_instance(15);
+	return name;
+}
+
 template<typename T>
 void orDefault(T &field, T value) {
 	if (field == 0) field = value;
@@ -1164,7 +1172,7 @@ int32_t isoshim_vt_start(const isoshim_vt_config *configs, int32_t count, const 
 		orDefault<std::uint8_t>(c.small_fonts, 0xFF);
 		orDefault<std::uint8_t>(c.large_fonts, 0xFF);
 		orDefault<std::uint8_t>(c.packets_per_cts, 255);
-		const auto name = makeName(isobus::NAME::Function::VirtualTerminal, c.identity, c.manufacturer, c.function_instance);
+		const auto name = makeTerminalName(c);
 		if (!names.insert(name.get_full_name()).second) return -1; // two terminals with one NAME
 	}
 	g_host = *host;
@@ -1182,7 +1190,7 @@ int32_t isoshim_vt_start(const isoshim_vt_config *configs, int32_t count, const 
 		const auto &c = config[i];
 		Server server;
 		server.cf = isobus::CANNetworkManager::CANNetwork.create_internal_control_function(
-		  makeName(isobus::NAME::Function::VirtualTerminal, c.identity, c.manufacturer, c.function_instance), 0, c.preferred_address);
+		  makeTerminalName(c), 0, c.preferred_address);
 		server.terminal.reset(new Terminal(server.cf, i, c));
 		server.terminal->initialize();
 		server.terminal->listen();
