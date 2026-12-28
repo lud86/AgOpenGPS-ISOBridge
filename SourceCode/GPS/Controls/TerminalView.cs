@@ -340,12 +340,31 @@ namespace AgOpenGPS.Controls
 
         #region Keys that are held
 
-        /// <summary>The keys the operator said take a long press, by implement and number ("NAME number"). On these a finger
+        /// <summary>The keys the operator said take a long press, by implement and what is drawn on them: an implement has
+        /// another key in each of its menus for the same thing, with the same picture. On these a finger
         /// that stays counts as one even where Windows only makes a right click of it, when it is lifted. Never on others:
         /// a key that moves the machine must not begin when the finger leaves.</summary>
         public HashSet<string> LongKeys { get; } = new HashSet<string>();
-        public string KeyName(ushort id) => (string)screen?["ws"] + " " + id;
-        private bool IsLongKey(ushort id) => LongKeys.Contains(KeyName(id));
+        public string KeyName(ushort id)
+        {
+            //the objects and their places; not the numbers of the pictures, which are only of today
+            IEnumerable<string> drawn = Keys?.FirstOrDefault(k => k.Type != JTokenType.Null && (int)k["o"] == id)?["items"]
+                ?.Where(i => (string)i["t"] != "clip" && (string)i["t"] != "unclip").Select(i => $"{i["t"]}:{i["o"]}:{i["x"]}:{i["y"]}");
+            string drawing = drawn == null ? "" : string.Join(",", drawn);
+            return NumberName(id, drawing);
+        }
+        private string NumberName(ushort id, string drawing = "") => (string)screen?["ws"] + " " + (drawing != "" ? drawing : id.ToString());
+
+        private bool IsLongKey(ushort id)
+        {
+            if (LongKeys.Contains(KeyName(id))) return true;
+            //kept by its number, by the version before
+            if (!LongKeys.Remove(NumberName(id))) return false;
+            LongKeys.Add(KeyName(id));
+            LongKeysChanged?.Invoke();
+            return true;
+        }
+        public event Action LongKeysChanged;
 
         //the soft key at a place; null: none
         private int? SoftKeyAt(Point at)

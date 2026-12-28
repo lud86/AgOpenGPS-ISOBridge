@@ -41,6 +41,7 @@ namespace AgOpenGPS.Controls
                 if (key != null && !View.LongKeys.Contains(key)) AskLater(key);
             };
             ReadLongKeys();
+            View.LongKeysChanged += SaveLongKeys;
             buttons.Controls.Add(btnLong);
             buttons.Controls.Add(MakeButton("Joysticks", 88, terminal.ShowJoysticks));
             buttons.Controls.Add(MakeButton("Taille", 60, NextSize));
@@ -70,13 +71,18 @@ namespace AgOpenGPS.Controls
             {
                 timer.Dispose();
                 if (IsDisposed || !Visible) return;
-                if (MessageBox.Show(FindForm(), "Retenir cette touche pour l'appui long ?\r\n\r\nEnsuite, un doigt laissé dessus suffira.\r\n\r\nRéponds Non pour une touche qui fait bouger la machine (rampe, repliage).",
+                if (MessageBox.Show(FindForm(), "Retenir cette touche pour l'appui long ?\r\n\r\nEnsuite, un doigt laissé dessus suffira, dans tous les menus où elle a le même dessin.\r\n\r\nRéponds Non pour une touche qui fait bouger la machine (rampe, repliage).",
                     "Terminal ISOBUS", MessageBoxButtons.YesNo, MessageBoxIcon.Question, MessageBoxDefaultButton.Button2) != DialogResult.Yes) return;
                 View.LongKeys.Add(key);
-                try { File.WriteAllLines(LongKeysFile, View.LongKeys); }
-                catch (Exception x) when (x is IOException || x is UnauthorizedAccessException) { AgLibrary.Logging.Log.EventWriter("Terminal: " + x.Message); }
+                SaveLongKeys();
             };
             timer.Start();
+        }
+
+        private void SaveLongKeys()
+        {
+            try { File.WriteAllLines(LongKeysFile, View.LongKeys); }
+            catch (Exception x) when (x is IOException || x is UnauthorizedAccessException) { AgLibrary.Logging.Log.EventWriter("Terminal: " + x.Message); }
         }
 
         private static Button MakeButton(string text, int width, Action click)
