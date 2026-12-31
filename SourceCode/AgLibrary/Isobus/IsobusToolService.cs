@@ -355,6 +355,9 @@ namespace AgLibrary.Isobus
 
         private void Forget() { _found = null; _checked = false; Behind = null; _missing = false; _count = -1; _settled = false; }
 
+        /// <summary>The tool was made for an implement.</summary>
+        public bool IsImplementTool(string profile) => _known.Any(k => k.Profile == profile);
+
         /// <summary>The tool made for an implement, by its NAME; null when there is none.</summary>
         public string ToolOf(ulong name) => _known.FirstOrDefault(k => k.Name == Hex(name))?.Profile;
 

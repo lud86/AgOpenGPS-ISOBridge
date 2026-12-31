@@ -236,6 +236,9 @@ namespace AgOpenGPS
             AddRow(right, "Boundary Tolerance", tsDefault.setVehicle_boundaryTolerance, ts.setVehicle_boundaryTolerance);
             AddRow(right, "ISOBUS On Correction", tsDefault.setTool_isobusOnCorrection, ts.setTool_isobusOnCorrection);
             AddRow(right, "ISOBUS Off Correction", tsDefault.setTool_isobusOffCorrection, ts.setTool_isobusOffCorrection);
+            AddRow(right, "Associated Tool", tsDefault.setTool_associatedCommand, ts.setTool_associatedCommand);
+            AddRow(right, "Associated On", tsDefault.setTool_associatedOn, ts.setTool_associatedOn);
+            AddRow(right, "Associated Off", tsDefault.setTool_associatedOff, ts.setTool_associatedOff);
         }
 
         // ── Environment: L = Display/Menu, M = AutoSteer + UTurn + GPS, R = Sound + Global + Work Switch ──

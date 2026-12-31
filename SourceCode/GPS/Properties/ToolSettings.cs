@@ -132,6 +132,9 @@ namespace AgOpenGPS.Properties
         public double setVehicle_boundaryTolerance = 0; //m, outermost sections only
         public double setTool_isobusOnCorrection = 0; //s, on top of the time that the implement says
         public double setTool_isobusOffCorrection = 0;
+        public int setTool_associatedCommand = 0; //a tank that feeds this tool: 0 none, 1 ISOBUS, 2 RateController
+        public double setTool_associatedOn = 0; //s
+        public double setTool_associatedOff = 0;
         public double setVehicle_hydraulicLiftLookAhead = 2;
         public bool setF_isSteerWorkSwitchEnabled = false;
 

@@ -1009,7 +1009,7 @@ namespace AgOpenGPS
             }
 
             //out serial to autosteer module  //indivdual classes load the distance and heading deltas 
-            SendPgnToLoop(p_254.pgn);
+            associatedTool.SendSections(p_254.pgn);
 
             //for average cross track error
             if (guidanceLineDistanceOff < 29000)
@@ -1145,7 +1145,8 @@ namespace AgOpenGPS
 
                 SendPgnToLoop(p_239.pgn);
 
-                SendPgnToLoop(p_229.pgn);
+                associatedTool.SendSections(p_229.pgn);
+                associatedTool.SendState();
             }
 
             //update main window

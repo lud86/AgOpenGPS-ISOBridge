@@ -95,6 +95,7 @@ namespace AgOpenGPS
         private void tmrWatchdog_tick(object sender, EventArgs e)
         {
             isobusTool.Tick();
+            associatedTool.Tick();
             terminal.Tick();
             rateMap.Tick();
             appliedMap.Tick();

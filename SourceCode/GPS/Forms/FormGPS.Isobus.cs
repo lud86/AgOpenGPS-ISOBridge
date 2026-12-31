@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Windows.Forms;
 using AgOpenGPS.Controls;
+using AgOpenGPS.Forms;
 using AgOpenGPS.Forms.Isobus;
 
 namespace AgOpenGPS
@@ -11,7 +12,7 @@ namespace AgOpenGPS
     {
         private const int TopBarHeight = 50;
         private int terminalWidth;
-        private Button btnTerminal, btnRateMap, btnImplement;
+        private Button btnTerminal, btnRateMap, btnImplement, btnTank;
         private AppliedLegend appliedLegend;
 
         /// <summary>The window's width without the terminal: what the map and its buttons share.</summary>
@@ -27,6 +28,9 @@ namespace AgOpenGPS
             btnImplement = MakeTopButton("Outil", panelControlBox.Left - 212);
             btnImplement.Click += (s, e) => isobusTool.ShowForm();
             btnImplement.Visible = false;
+            btnTank = MakeTopButton("Cuve", panelControlBox.Left - 282);
+            btnTank.Click += (s, e) => associatedTool.ShowForm(this);
+            btnTank.Visible = false;
             Controls.Add(terminal.Panel);
             appliedLegend = new AppliedLegend { Visible = false };
             appliedLegend.Click += (s, e) => { using (var f = new FormApplied(this)) f.ShowDialog(this); };
@@ -83,8 +87,10 @@ namespace AgOpenGPS
             if (btnImplement == null) return;
             AgLibrary.Isobus.IsobusToolService service = isobusTool.Service;
             btnImplement.Visible = service != null && service.Name != "";
+            btnTank.Visible = associatedTool.IsUsed;
+            btnTank.BackColor = FormAssociatedTool.ColorOf(associatedTool);
             int right = panelControlBox.Left - 8;
-            foreach (Button b in new[] { btnTerminal, btnRateMap, btnImplement })
+            foreach (Button b in new[] { btnTerminal, btnRateMap, btnImplement, btnTank })
             {
                 if (!b.Visible) continue;
                 if (b.Left != right - b.Width) b.Left = right - b.Width;

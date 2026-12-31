@@ -273,6 +273,9 @@ namespace AgOpenGPS
         //the ISOBUS implement as a tool, and where its sections work (a spreader's curved pattern)
         public CIsobusTool isobusTool;
 
+        /// <summary>A tank that works through the tool's rows.</summary>
+        public CAssociatedTool associatedTool;
+
         //the ISOBUS terminal beside the map, and joysticks
         public CTerminal terminal;
 
@@ -415,6 +418,7 @@ namespace AgOpenGPS
 
             isobus = new CISOBUS(this);
             isobusTool = new CIsobusTool(this);
+            associatedTool = new CAssociatedTool(this);
             terminal = new CTerminal(this);
             rateMap = new CRateMap(this);
             appliedMap = new CAppliedMap(this);
@@ -1594,7 +1598,12 @@ namespace AgOpenGPS
             p_236.pgn[p_236.pin23] = (byte)int.Parse(words[23]);
             SendPgnToLoop(p_236.pgn);
 
+            associatedTool.SendWidths();
+        }
 
+        /// <summary>The widths and the number of the sections, for PGN 235.</summary>
+        public void FillSectionWidths()
+        {
             p_235.pgn[p_235.sec0Lo] = unchecked((byte)(section[0].sectionWidth * 100));
             p_235.pgn[p_235.sec0Hi] = unchecked((byte)((int)((section[0].sectionWidth * 100)) >> 8));
             p_235.pgn[p_235.sec1Lo] = unchecked((byte)(section[1].sectionWidth * 100));
@@ -1629,8 +1638,6 @@ namespace AgOpenGPS
             p_235.pgn[p_235.sec15Hi] = unchecked((byte)((int)((section[15].sectionWidth * 100)) >> 8));
 
             p_235.pgn[p_235.numSections] = (byte)tool.numOfSections;
-
-            SendPgnToLoop(p_235.pgn);
         }
 
         //message box pops up with info then goes away

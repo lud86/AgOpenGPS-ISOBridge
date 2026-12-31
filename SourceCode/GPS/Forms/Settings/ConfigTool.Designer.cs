@@ -312,6 +312,7 @@ namespace AgOpenGPS
             nudLookAheadOff.Value = (decimal)Properties.ToolSettings.Default.setVehicle_toolLookAheadOff;
             nudTurnOffDelay.Value = (decimal)Properties.ToolSettings.Default.setVehicle_toolOffDelay;
             ShowToolTimes();
+            ShowAssociatedButton();
             //pictureBox3.Image = Resources.ToolLookaheadOn;
             //pictureBox4.Image = Resources.ToolLookaheadOff;
         }
@@ -361,6 +362,21 @@ namespace AgOpenGPS
             toolTimesTimer.Start();
 
             void Show(NudlessNumericUpDown nud, double value) => nud.Value = Math.Max(nud.Minimum, Math.Min(nud.Maximum, (decimal)value));
+        }
+
+        //a tank that feeds this tool: its own times, in its own window
+        private Button btnAssociated;
+
+        private void ShowAssociatedButton()
+        {
+            if (btnAssociated == null)
+            {
+                btnAssociated = new Button { Text = "Outil associé (cuve)...", Font = new Font("Tahoma", 13F, FontStyle.Bold), ForeColor = Color.Black, FlatStyle = FlatStyle.Flat, TabStop = false };
+                btnAssociated.Click += (s, e) => mf.associatedTool.ShowForm(this);
+                tabTSettings.Controls.Add(btnAssociated);
+            }
+            btnAssociated.SetBounds(tabTSettings.ClientSize.Width / 20, 8, 260, Math.Max(40, Math.Min(56, labelLookAheadTiming.Top - 12)));
+            btnAssociated.BackColor = mf.associatedTool.IsUsed ? Color.LightGreen : Color.Gainsboro;
         }
 
         //ms on top of the implement's own times, saved with the tool; nothing is sent to the implement.

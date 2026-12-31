@@ -1020,6 +1020,9 @@ namespace AgOpenGPS
             int toolRow = isobusTool.ToolRow;
             if (isobusTool.IsShifted) rpHeight = Math.Max(Math.Max(rpOnHeight, isobusTool.HasLines ? Math.Max(tool.lookAheadDistanceOffPixelsLeft, tool.lookAheadDistanceOffPixelsRight) : 0) / stretch + isobusTool.RowOfNearest, toolRow) + 2;
 
+            //a tank with longer times of its own
+            if (associatedTool.RowsToRead + 2 > rpHeight) rpHeight = associatedTool.RowsToRead + 2;
+
             if (rpHeight > 290) rpHeight = 290;
             if (rpHeight < 8) rpHeight = 8;
 
@@ -1238,6 +1241,8 @@ namespace AgOpenGPS
                 section[j].sectionOffRequest = !section[j].sectionOnRequest;
 
             }  // end of go thru all sections "for"
+
+            associatedTool.Update(grnPixels, rpHeight);
 
             //Set all the on and off times based from on off section requests
             double paintOn = isobusTool.PaintOn, paintOff = isobusTool.PaintOff, turnOffDelay = isobusTool.TurnOffDelay;

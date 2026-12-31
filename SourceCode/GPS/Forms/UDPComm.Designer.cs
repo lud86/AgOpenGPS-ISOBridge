@@ -250,6 +250,12 @@ namespace AgOpenGPS
                             break;
                         }
 
+                    case AgLibrary.Isobus.AssociatedSection.Pgn: // the associated tank, from AOG-TaskController
+                        {
+                            associatedTool.Heard(data);
+                            break;
+                        }
+
                     case 0xF9: // where the ISOBridge is, from AgIO
                         {
                             if (data[4] == 4) terminal.SetBridge(new IPAddress(new[] { data[5], data[6], data[7], data[8] }));
@@ -330,6 +336,8 @@ namespace AgOpenGPS
                             if (data.Length != 14)
                                 break;
 
+                            if (associatedTool.IsOwnSwitch(data)) break;
+
                             Buffer.BlockCopy(data, 5, mc.ss, 1, 8);
 
                             DoRemoteSwitches();
@@ -403,7 +411,9 @@ namespace AgOpenGPS
             }
         }
 
-        public void SendPgnToLoop(byte[] byteData)
+        public void SendPgnToLoop(byte[] byteData) => SendPgnToLoop(byteData, epAgIO);
+
+        public void SendPgnToLoop(byte[] byteData, EndPoint to)
         {
             if (loopBackSocket != null && byteData.Length > 2)
             {
@@ -417,7 +427,7 @@ namespace AgOpenGPS
                     byteData[byteData.Length - 1] = (byte)crc;
 
                     loopBackSocket.BeginSendTo(byteData, 0, byteData.Length, SocketFlags.None,
-                        epAgIO, new AsyncCallback(SendAsyncLoopData), null);
+                        to, new AsyncCallback(SendAsyncLoopData), null);
                 }
                 catch (Exception)
                 {
