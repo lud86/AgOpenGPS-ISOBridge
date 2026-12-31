@@ -380,11 +380,13 @@ namespace AgLibrary.Tests.Isobus
         [TestCase(-22750, 1000, 1000, 1300, 22.75, 21.75)]
         [TestCase(-16750, 4000, 2200, 1000, 12.75, 16.75)]
         [TestCase(-18750, 0, 1000, 1000, 18.75, 18.75)]
-        [TestCase(-16750, 4000, 1000, 1300, null, null)] // times of the fertiliser before
-        // No distance between the lines said (DDI 226): the times give it, made at 12 km/h.
+        // Its working length (DDI 226) not said, or wrong: the times give the distance, made at 12 km/h.
         [TestCase(-22750, null, 1000, 1300, 22.75, 21.75)]
         [TestCase(-16750, null, 2200, 1000, 12.75, 16.75)]
-        [TestCase(-18750, null, 1000, 1000, 18.75, 18.75)]
+        [TestCase(-16750, 0, 1000, 1000, 16.75, 16.75)] // urea, 31/12/2026
+        [TestCase(-16750, 0, 2200, 1000, 12.75, 16.75)] // Nexen 42-9, the same day
+        [TestCase(-22750, -1000, 1000, 1300, 22.75, 21.75)]
+        [TestCase(-16750, 4000, 0, 0, null, null)] // no times
         public void Its_times_tell_which_line_opens(int boom, int? length, int on, int off, double? opens, double? closes)
         {
             var numbers = new List<int>();
@@ -396,6 +398,52 @@ namespace AgLibrary.Tests.Isobus
             Run(s, 16);
             Assert.That(s.Lines?.On, opens == null ? (NUnit.Framework.Constraints.IResolveConstraint)Is.Null : Is.EqualTo(opens).Within(0.001));
             Assert.That(s.Lines?.Off, closes == null ? (NUnit.Framework.Constraints.IResolveConstraint)Is.Null : Is.EqualTo(closes).Within(0.001));
+            if (opens == null) return;
+            Assert.That(s.AreLinesTimed, Is.True);
+
+            // Its halves still say the fertiliser before: the whole boom counts, the one with the times.
+            Say(21, 134, -18750); Say(22, 134, -18750); Run(s, 16, 1000);
+            Assert.That(s.Lines?.On, Is.EqualTo(opens).Within(0.001));
+        }
+
+        // Nexen 42-9 (30 / 2 m) on 31/12/2026, its page open, after urea (34 / 2): the same line furthest behind.
+        [Test]
+        public void The_lines_follow_the_fertiliser_with_or_without_its_page()
+        {
+            var numbers = new List<int>();
+            Write(7, Spreader(numbers).Bytes);
+            var s = Service();
+            void Say(int element, int ddi, int value) => s.Live.Heard(0x0CCB81A0, Value(element, ddi, value));
+            void Shown(int number, int value) => s.Live.Heard(0x1CE726A0, new byte[] { 0xA8, (byte)number, (byte)(number >> 8), 0xFF }.Concat(BitConverter.GetBytes(value)).ToArray());
+            void Lines(double opens, double closes, bool isTimed, string why)
+            {
+                Run(s, 16, 1000);
+                Assert.That(new[] { s.Lines.Value.On, s.Lines.Value.Off }, Is.EqualTo(new[] { opens, closes }).Within(0.001), why);
+                Assert.That(s.AreLinesTimed, Is.EqualTo(isTimed), why);
+            }
+            for (int i = 0; i < 16; i++) { Say(numbers[i], 134, Yara[i < 8 ? i : 15 - i]); Say(numbers[i], 135, -16875 + 2250 * i); Say(numbers[i], 67, 2250); Say(numbers[i], 226, 0); }
+            Say(2, 134, -16750); Say(2, 205, 1000); Say(2, 206, 1000); Shown(348, 1020); Shown(347, 340);
+            Run(s, 16);
+            Lines(16.75, 16.75, false, "urea, by its points");
+            Say(2, 205, 2200);
+            Lines(12.75, 16.75, true, "Nexen chosen, its page not opened: urea's points no longer count");
+            Shown(347, 300);
+            Lines(12.75, 16.75, false, "its page opened");
+        }
+
+        // A sprayer's times are only what its valves take.
+        [Test]
+        public void Another_implements_times_make_no_lines()
+        {
+            var pool = new Pool(9, "Autre");
+            int root = pool.Element(1, "d", 0), boom = pool.Element(2, "f", root);
+            for (int i = 0; i < 4; i++) pool.Element(4, "s", boom);
+            var read = ImplementPool.Parse(pool.Bytes);
+            var live = new LiveGeometry(() => _now);
+            live.Heard(0x18EEFFA0, BitConverter.GetBytes(9UL));
+            live.Heard(0x0CCB81A0, Value(2, 134, -5000)); live.Heard(0x0CCB81A0, Value(2, 205, 1000)); live.Heard(0x0CCB81A0, Value(2, 206, 500));
+            Assert.That(live.Delays(read), Is.Not.Null);
+            Assert.That(live.TimedLines(read), Is.Null);
         }
 
         [Test]

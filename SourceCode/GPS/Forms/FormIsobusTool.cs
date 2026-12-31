@@ -128,7 +128,8 @@ namespace AgOpenGPS.Forms
             {
                 text += $"\r\nAnticipation donnée par l'épandeur : {mf.isobusTool.SpreaderTime:0.0} s";
                 if (service.Lines != null)
-                    text += $"\r\nOuverture à {service.Lines.Value.On:0.00} m, fermeture à {service.Lines.Value.Off:0.00} m derrière l'attelage";
+                    text += $"\r\nOuverture à {service.Lines.Value.On:0.00} m, fermeture à {service.Lines.Value.Off:0.00} m derrière l'attelage"
+                        + (mf.isobusTool.IsLinesUsed ? "" : service.AreLinesTimed ? "\r\n(calculées d'après les délais de l'épandeur)" : "\r\n(d'après ses points d'activation et d'arrêt)");
             }
             LiveGeometry.Times? times = mf.isobusTool.ToolTimes;
             LiveGeometry.Times? said = mf.isobusTool.SaidTimes;

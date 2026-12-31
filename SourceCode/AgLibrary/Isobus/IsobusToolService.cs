@@ -112,6 +112,8 @@ namespace AgLibrary.Isobus
         /// <summary>Where a spreader opens and where it closes, m behind the coupling, by the switching points of the fertiliser
         /// chosen in it; null: not known, both on the line of <see cref="Behind"/>.</summary>
         public LiveGeometry.Lines? Lines { get; private set; }
+        /// <summary>They come from its times: its switching points weren't said for this fertiliser.</summary>
+        public bool AreLinesTimed { get; private set; }
         public LiveGeometry.Times? Delays => _found == null ? null : Live.Delays(_found.Pool);
 
         // ---- What it hears ----
@@ -285,10 +287,12 @@ namespace AgLibrary.Isobus
         private LiveGeometry.Lines? FindLines()
         {
             if (!InUse || Behind == null) return null;
-            Live.Said(_found.Pool, out double? furthest, out double? between);
+            double? furthest = Live.Furthest(_found.Pool);
             if (furthest == null) return null;
             string key = string.Format(CultureInfo.InvariantCulture, "{0}\t{1:0.00}\t{2:0.00}", Hex(_found.Pool.Name), furthest, Behind.Max());
-            var said = Live.SwitchLines(_found.Pool, _found.Layout.Width) ?? Live.TimedLines(_found.Pool);
+            var said = Live.SwitchLines(_found.Pool, _found.Layout.Width);
+            AreLinesTimed = said == null;
+            said = said ?? Live.TimedLines(_found.Pool);
             if (said != null)
             {
                 string line = string.Format(CultureInfo.InvariantCulture, "{0:0.000}\t{1:0.000}", said.Value.On, said.Value.Off);
@@ -300,12 +304,13 @@ namespace AgLibrary.Isobus
                 }
                 return said;
             }
+            AreLinesTimed = false;
             if (!_lines.TryGetValue(key, out string kept)) return null;
             var part = kept.Split('\t');
             if (!double.TryParse(part[0], NumberStyles.Float, CultureInfo.InvariantCulture, out double on)
                 || !double.TryParse(part[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double off)) return null;
             var lines = new LiveGeometry.Lines { On = on, Off = off };
-            return LiveGeometry.Agree(lines, furthest, between) ? lines : (LiveGeometry.Lines?)null;
+            return LiveGeometry.Agree(lines, furthest, Live.Delays(_found.Pool)) ? lines : (LiveGeometry.Lines?)null;
         }
 
         private void ReadLines()

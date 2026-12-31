@@ -16,7 +16,7 @@ namespace AgLibrary.Isobus
     /// </summary>
     public sealed class LiveGeometry
     {
-        private const int OffsetX = 134, OffsetY = 135, Width = 67, OnTime = 205, OffTime = 206, Length = 226;
+        private const int OffsetX = 134, OffsetY = 135, Width = 67, OnTime = 205, OffTime = 206;
         // An Amazone spreader's switching points on its terminal page, kept like process data of an element that can't exist.
         private const int OnPoint = 347, OffPoint = 348, ScreenElement = 0xFFF;
         private const int EntrySize = 12;
@@ -54,7 +54,7 @@ namespace AgLibrary.Isobus
             {
                 if ((data[at] & 0x0F) != 3) return false;
                 int ddi = data[at + 2] | data[at + 3] << 8;
-                if (ddi != OffsetX && ddi != OffsetY && ddi != Width && ddi != OnTime && ddi != OffTime && ddi != Length
+                if (ddi != OffsetX && ddi != OffsetY && ddi != Width && ddi != OnTime && ddi != OffTime
                     && !((ddi == OnPoint || ddi == OffPoint) && (data[at] >> 4 | data[at + 1] << 4) == ScreenElement)) return false;
                 int value = BitConverter.ToInt32(data, at + 4);
                 // Some send a negative offset as 16 bits without the sign (as the task controller reads it).
@@ -140,20 +140,20 @@ namespace AgLibrary.Isobus
         // m from the lower links to an Amazone ZA-TS's discs.
         private const double Discs = 0.75;
 
-        /// <summary>The line furthest behind (m behind the coupling) and the distance between both lines, as the implement
-        /// says them to the task controller. It doesn't say there which one opens. Null: not said.</summary>
-        public void Said(ImplementPool pool, out double? furthest, out double? between)
+        /// <summary>The line furthest behind (m behind the coupling), as the implement says it to the task controller. It
+        /// doesn't say there which one opens. Null: not said.</summary>
+        public double? Furthest(ImplementPool pool)
         {
-            furthest = between = null;
             lock (_lock)
             {
                 byte? at = Address(pool);
-                if (at == null) return;
+                if (at == null) return null;
                 var sections = new HashSet<int>(pool.AllSections.Select(s => s.Number)) { pool.ConnectorNumber };
-                var booms = _values.Where(v => v.Key.Address == at && v.Key.Ddi == OffsetX && !sections.Contains(v.Key.Element)).Select(v => v.Value).ToList();
-                if (booms.Count > 0 && booms.All(b => b == booms[0])) furthest = -booms[0] / 1000.0;
-                var lengths = _values.Where(v => v.Key.Address == at && v.Key.Ddi == Length).Select(v => v.Value).ToList();
-                if (lengths.Count > 0 && lengths.All(l => l == lengths[0])) between = lengths[0] / 1000.0;
+                var booms = _values.Where(v => v.Key.Address == at && v.Key.Ddi == OffsetX && !sections.Contains(v.Key.Element)).ToList();
+                // The one that says the times too is the whole boom: its halves may still have the fertiliser before.
+                var whole = booms.Where(b => _values.ContainsKey(new Key { Address = at.Value, Element = b.Key.Element, Ddi = OnTime })).ToList();
+                if (whole.Count > 0) booms = whole;
+                return booms.Count > 0 && booms.All(b => b.Value == booms[0].Value) ? -booms[0].Value / 1000.0 : (double?)null;
             }
         }
 
@@ -162,7 +162,8 @@ namespace AgLibrary.Isobus
         /// while it hasn't said them, or when they don't give the line that it says to the task controller.</summary>
         public Lines? SwitchLines(ImplementPool pool, double width)
         {
-            Said(pool, out double? furthest, out double? between);
+            double? furthest = Furthest(pool);
+            Times? times = Delays(pool);
             lock (_lock)
             {
                 byte? at = Address(pool);
@@ -170,36 +171,36 @@ namespace AgLibrary.Isobus
                 if (!_values.TryGetValue(new Key { Address = at.Value, Element = ScreenElement, Ddi = OnPoint }, out int on)
                     || !_values.TryGetValue(new Key { Address = at.Value, Element = ScreenElement, Ddi = OffPoint }, out int off)) return null;
                 var lines = new Lines { On = Math.Round(on / 10.0 - width / 2 + Discs, 3), Off = Math.Round(width / 2 - (off - 1000) / 10.0 + Discs, 3) };
-                return Agree(lines, furthest, between) ? lines : (Lines?)null;
+                return Agree(lines, furthest, times) ? lines : (Lines?)null;
             }
         }
 
-        /// <summary>The same two lines from what it says to the task controller alone: the line furthest behind, the distance
-        /// between them, and the times. For a terminal that works with one line it lengthens the time of the line further
-        /// ahead by what it takes to drive that distance (at 12 km/h on a ZA-TS): that tells which one it is.</summary>
+        // For a terminal that works with one line a ZA-TS lengthens the time of the line further ahead by what it takes to
+        // drive from one to the other at 12 km/h. Four fertilisers: 0, 1, 4 and 4 m, for 0, 0.3, 1.2 and 1.2 s.
+        private const double TimedSpeed = 12 / 3.6;
+
+        // How far the opening line lies ahead of the closing one, m.
+        private static double Between(Times times) => Math.Round((times.On - times.Off) * TimedSpeed, 2);
+
+        /// <summary>The same two lines from what it says to the task controller alone, whichever page it shows: the line
+        /// furthest behind and the times. Its working length (DDI 226) isn't used: with it, on 31/12/2026, only a fertiliser
+        /// with both lines at the same place was taken.</summary>
         public Lines? TimedLines(ImplementPool pool)
         {
-            Said(pool, out double? furthest, out double? between);
+            // Only known of this spreader: another implement's times are what its sections take, whatever lies between them.
+            if (pool.Designator == null || pool.Designator.IndexOf("ZA-TS", StringComparison.OrdinalIgnoreCase) < 0) return null;
+            double? furthest = Furthest(pool);
             Times? times = Delays(pool);
-            if (furthest == null || times == null) return null;
-            double longer = Math.Round(times.Value.On - times.Value.Off, 3);
-            // No distance between its lines said (DDI 226): it made that distance a time at 12 km/h for a terminal with one
-            // line, so the two times give it back. At 12 km/h this is exactly what its two times do, and right at any speed.
-            if (between == null) between = Math.Round(Math.Abs(longer) * TimesSpeed, 3);
-            if (between.Value < 0.06) return Math.Abs(longer) < 0.06 ? new Lines { On = furthest.Value, Off = furthest.Value } : (Lines?)null;
-            // Times that don't belong to this distance: said before the fertiliser changed.
-            double speed = between.Value / Math.Max(Math.Abs(longer), 0.001);
-            if (speed < 2.5 || speed > 4.5) return null;
-            double ahead = Math.Round(furthest.Value - between.Value, 3);
-            return longer > 0 ? new Lines { On = ahead, Off = furthest.Value } : new Lines { On = furthest.Value, Off = ahead };
+            if (furthest == null || times == null || times.Value.On + times.Value.Off <= 0) return null;
+            double between = Between(times.Value);
+            if (Math.Abs(between) > 15) return null;
+            return new Lines { On = Math.Round(furthest.Value - Math.Max(0, between), 3), Off = Math.Round(furthest.Value + Math.Min(0, between), 3) };
         }
 
-        /// <summary>m/s at which a spreader turns the distance between its lines into time (12 km/h).</summary>
-        public const double TimesSpeed = 12 / 3.6;
-
-        public static bool Agree(Lines lines, double? furthest, double? between) =>
+        /// <summary>The lines are of the fertiliser in use: they give the line it says, and go with its times when it says them.</summary>
+        public static bool Agree(Lines lines, double? furthest, Times? times) =>
             furthest != null && Math.Abs(Math.Max(lines.On, lines.Off) - furthest.Value) < 0.06
-            && (between == null || Math.Abs(Math.Abs(lines.On - lines.Off) - between.Value) < 0.06);
+            && (times == null || Math.Abs(lines.Off - lines.On - Between(times.Value)) <= Math.Max(0.5, 0.25 * Math.Abs(lines.On - lines.Off)));
 
         /// <summary>The time in s its sections take to open and to close, as it says; null while it hasn't.</summary>
         public Times? Delays(ImplementPool pool)
