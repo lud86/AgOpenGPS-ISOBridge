@@ -357,6 +357,7 @@ namespace AgOpenGPS
                 // Initialise the socket
                 loopBackSocket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
                 loopBackSocket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.Broadcast, true);
+                AgLibrary.Isobus.LoopbackSocket.IgnoreMissingPrograms(loopBackSocket);
                 loopBackSocket.Bind(new IPEndPoint(IPAddress.Loopback, 15555));
                 loopBackSocket.BeginReceiveFrom(loopBuffer, 0, loopBuffer.Length, SocketFlags.None,
                     ref endPointLoopBack, new AsyncCallback(ReceiveAppData), null);
@@ -403,11 +404,34 @@ namespace AgOpenGPS
                 loopBackSocket.BeginReceiveFrom(loopBuffer, 0, loopBuffer.Length, SocketFlags.None,
                     ref endPointLoopBack, new AsyncCallback(ReceiveAppData), null);
 
-                BeginInvoke((MethodInvoker)(() => ReceiveFromAgIO(localMsg)));
+                try { BeginInvoke((MethodInvoker)(() => ReceiveFromAgIO(localMsg))); }
+                catch (InvalidOperationException) { } //the window is closing, and the next receive already waits
             }
             catch (Exception)
             {
                 // MessageBox.Show("ReceiveData Error: " + ex.Message, "UDP Server", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                ReceiveAgain();
+            }
+        }
+
+        //one failed message must not end the reception: without it there is no position any more
+        private void ReceiveAgain()
+        {
+            for (int i = 0; i < 10; i++)
+            {
+                try
+                {
+                    loopBackSocket.BeginReceiveFrom(loopBuffer, 0, loopBuffer.Length, SocketFlags.None,
+                        ref endPointLoopBack, new AsyncCallback(ReceiveAppData), null);
+                    return;
+                }
+                catch (SocketException)
+                {
+                }
+                catch (Exception)
+                {
+                    return; //closed
+                }
             }
         }
 

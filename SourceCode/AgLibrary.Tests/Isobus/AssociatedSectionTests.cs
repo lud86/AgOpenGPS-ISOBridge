@@ -120,6 +120,36 @@ namespace AgLibrary.Tests.Isobus
             Assert.That(AssociatedSection.ForOneSection(new byte[] { 0x80, 0x81, 0x7F, 0xEF, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, true, 6), Is.Null);
         }
 
+        // RateController isn't running: Windows answers the message with an error at the next receive, which ended
+        // AgOpenGPS's reception (no position any more).
+        [Test]
+        public void AMissingProgramDoesNotEndTheReception()
+        {
+            Assert.That(ReceivesAfterMissingProgram(true), Is.True);
+            if (System.Environment.OSVersion.Platform == System.PlatformID.Win32NT) Assert.That(ReceivesAfterMissingProgram(false), Is.False, "the cause");
+        }
+
+        private static bool ReceivesAfterMissingProgram(bool isIgnored)
+        {
+            using (var closed = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp))
+            using (var own = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp))
+            using (var agIO = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp))
+            {
+                closed.Bind(new IPEndPoint(IPAddress.Parse("127.0.0.2"), 0));
+                int port = ((IPEndPoint)closed.LocalEndPoint).Port;
+                closed.Close();
+                if (isIgnored) LoopbackSocket.IgnoreMissingPrograms(own);
+                own.Bind(new IPEndPoint(IPAddress.Loopback, 0));
+                own.ReceiveTimeout = 2000;
+                own.SendTo(new byte[] { 1 }, new IPEndPoint(IPAddress.Parse("127.0.0.2"), port));
+                System.Threading.Thread.Sleep(200);
+                agIO.SendTo(new byte[] { 2 }, own.LocalEndPoint);
+                EndPoint from = new IPEndPoint(IPAddress.Any, 0);
+                try { return own.ReceiveFrom(new byte[10], ref from) == 1; }
+                catch (SocketException) { return false; }
+            }
+        }
+
         // What CAssociatedTool counts on: AgIO's socket is on 127.0.0.1, RateController's on every address with the same port.
         [Test]
         public void TheTwoProgramsAreReachedApart()
