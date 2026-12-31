@@ -13,7 +13,7 @@ env:
   SOLUTION: ./SourceCode/AgOpenGPS.sln
   VERSION: 6.8.6
   # The Task Controller's installer that goes into the zip: a release of lud86/AOG-TaskController
-  TC_VERSION: 1.20.0-isobridge-4fedcc6
+  TC_VERSION: 1.20.0-isobridge-8357a84
 
 jobs:
   windows:
