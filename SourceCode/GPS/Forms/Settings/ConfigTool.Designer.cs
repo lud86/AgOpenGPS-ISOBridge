@@ -338,17 +338,22 @@ namespace AgOpenGPS
             lblToolTimes.SetBounds(tabTSettings.ClientSize.Width / 20, labelLookAheadTiming.Bottom + 2, tabTSettings.ClientSize.Width * 9 / 10, Math.Max(48, pictureBox3.Top - labelLookAheadTiming.Bottom - 6));
 
             AgLibrary.Isobus.LiveGeometry.Times? times = mf.isobusTool.SaidTimes, used = mf.isobusTool.ToolTimes;
+            //a spreader with its two lines: its one time, without corrections (the lines place it)
+            double? spreader = mf.isobusTool.SpreaderTime;
+            if (times == null && spreader != null) times = used = new AgLibrary.Isobus.LiveGeometry.Times { On = spreader.Value, Off = spreader.Value };
             bool wasGiven = !nudLookAhead.Enabled;
             nudLookAhead.Enabled = nudLookAheadOff.Enabled = nudTurnOffDelay.Enabled = times == null;
             lblToolTimes.Visible = times != null;
             //the turn off delay isn't used then: the corrections take its place
             pictureBox18.Visible = nudTurnOffDelay.Visible = labelDelayTime.Visible = times == null;
-            foreach (Control c in corrections) c.Visible = times != null;
+            foreach (Control c in corrections) c.Visible = times != null && spreader == null;
             if (times != null && used != null)
             {
                 lblUsedTimes.Text = $"Utilisés :\r\nouverture {used.Value.On:0.0##} s, fermeture {used.Value.Off:0.0##} s"
                     + (times.Value.Off + Properties.ToolSettings.Default.setTool_isobusOffCorrection > used.Value.On + 0.0001 ? "\r\n(pas plus que l'ouverture)" : "");
-                lblToolTimes.Text = $"Donnés par l'outil : ouverture {times.Value.On:0.0##} s, fermeture {times.Value.Off:0.0##} s.\r\nCorrige-les à droite, ou change-les sur son écran (VT).";
+                lblToolTimes.Text = spreader != null
+                    ? $"Donné par l'épandeur : {spreader.Value:0.0##} s, avec ses lignes d'ouverture et de fermeture.\r\nÀ changer sur son écran (VT)."
+                    : $"Donnés par l'outil : ouverture {times.Value.On:0.0##} s, fermeture {times.Value.Off:0.0##} s.\r\nCorrige-les à droite, ou change-les sur son écran (VT).";
                 Show(nudLookAhead, times.Value.On);
                 Show(nudLookAheadOff, times.Value.Off);
                 Show(nudTurnOffDelay, 0);

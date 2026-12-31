@@ -84,12 +84,13 @@ namespace AgOpenGPS
         public double LookAheadOn => SpreaderTime ?? ToolTimes?.On ?? mf.tool.lookAheadOnSetting;
         public double LookAheadOff => SpreaderTime ?? ToolTimes?.Off ?? mf.tool.lookAheadOffSetting;
 
-        /// <summary>The times any other implement says (a sprayer). Two zeros are times that nobody has set.</summary>
+        /// <summary>The times the implement says, whatever it is: they always take the place of the tool's settings. A
+        /// spreader with its two lines has its own time instead (SpreaderTime). Two zeros are times that nobody has set.</summary>
         public LiveGeometry.Times? SaidTimes
         {
             get
             {
-                if (Service == null || !Service.InUse || Service.Behind != null) return null;
+                if (Service == null || !Service.InUse || HasLines) return null;
                 LiveGeometry.Times? said = Service.Delays;
                 return said == null || said.Value.On + said.Value.Off <= 0 ? null : said;
             }
@@ -111,9 +112,12 @@ namespace AgOpenGPS
             }
         }
         /// <summary>The same for what is painted; a turn off delay set by hand would count on top of the implement's time.</summary>
-        public double PaintOn => ToolTimes?.On ?? mf.tool.lookAheadOnSetting;
-        public double PaintOff => ToolTimes?.Off ?? mf.tool.lookAheadOffSetting;
-        public double TurnOffDelay => ToolTimes != null ? 0 : mf.tool.turnOffDelay;
+        public double PaintOn => SpreaderTime ?? ToolTimes?.On ?? mf.tool.lookAheadOnSetting;
+        public double PaintOff => SpreaderTime ?? ToolTimes?.Off ?? mf.tool.lookAheadOffSetting;
+        public double TurnOffDelay => SpreaderTime != null || ToolTimes != null ? 0 : mf.tool.turnOffDelay;
+
+        /// <summary>The implement gives the times: the tool's settings aren't used.</summary>
+        public bool IsTimesGiven => SpreaderTime != null || ToolTimes != null;
         public double? SpreaderTime => HasLines && Service.Delays != null ? Math.Min(Service.Delays.Value.On, Service.Delays.Value.Off) : (double?)null;
 
         public double OpeningLine(int section) => onLine[section];

@@ -124,7 +124,12 @@ namespace AgOpenGPS.Forms
             if (service.Edges != null)
                 text += $"Bordure : {-service.Edges[0]:0.0} m à gauche, {service.Edges[service.Edges.Length - 1]:0.0} m à droite\r\n";
             text += $"Essieu - attelage : {Math.Abs(mf.tool.hitchLength):0.00} m (Outil > Attelage)";
-            if (mf.isobusTool.SpreaderTime != null) text += $"\r\nAnticipation donnée par l'épandeur : {mf.isobusTool.SpreaderTime:0.0} s";
+            if (mf.isobusTool.SpreaderTime != null)
+            {
+                text += $"\r\nAnticipation donnée par l'épandeur : {mf.isobusTool.SpreaderTime:0.0} s";
+                if (service.Lines != null)
+                    text += $"\r\nOuverture à {service.Lines.Value.On:0.00} m, fermeture à {service.Lines.Value.Off:0.00} m derrière l'attelage";
+            }
             LiveGeometry.Times? times = mf.isobusTool.ToolTimes;
             LiveGeometry.Times? said = mf.isobusTool.SaidTimes;
             if (times != null && said != null)

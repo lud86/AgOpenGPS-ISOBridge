@@ -181,8 +181,11 @@ namespace AgLibrary.Isobus
         {
             Said(pool, out double? furthest, out double? between);
             Times? times = Delays(pool);
-            if (furthest == null || between == null || times == null) return null;
+            if (furthest == null || times == null) return null;
             double longer = Math.Round(times.Value.On - times.Value.Off, 3);
+            // No distance between its lines said (DDI 226): it made that distance a time at 12 km/h for a terminal with one
+            // line, so the two times give it back. At 12 km/h this is exactly what its two times do, and right at any speed.
+            if (between == null) between = Math.Round(Math.Abs(longer) * TimesSpeed, 3);
             if (between.Value < 0.06) return Math.Abs(longer) < 0.06 ? new Lines { On = furthest.Value, Off = furthest.Value } : (Lines?)null;
             // Times that don't belong to this distance: said before the fertiliser changed.
             double speed = between.Value / Math.Max(Math.Abs(longer), 0.001);
@@ -190,6 +193,9 @@ namespace AgLibrary.Isobus
             double ahead = Math.Round(furthest.Value - between.Value, 3);
             return longer > 0 ? new Lines { On = ahead, Off = furthest.Value } : new Lines { On = furthest.Value, Off = ahead };
         }
+
+        /// <summary>m/s at which a spreader turns the distance between its lines into time (12 km/h).</summary>
+        public const double TimesSpeed = 12 / 3.6;
 
         public static bool Agree(Lines lines, double? furthest, double? between) =>
             furthest != null && Math.Abs(Math.Max(lines.On, lines.Off) - furthest.Value) < 0.06
