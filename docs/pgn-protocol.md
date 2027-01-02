@@ -162,9 +162,9 @@ EndPoint epAgIO = new IPEndPoint(IPAddress.Parse("127.255.255.255"), 17777);
 | 6 | Num Sections | byte | Number of sections (0 = no implement) |
 | 7+ | Section States | byte[] | Bitmask per section, 1 bit per section |
 
-#### PGN 0xF8 (248) - ISOBUS Implement Geometry (AgIO→AOG)
+#### PGN 0xE2 (226) - ISOBUS Implement Geometry (AgIO→AOG)
 
-What the implement says of its sections, heard by AgIO on the ISOBridge (UDP 9200): after a change, and every 2 s. The address claims come first: a known implement is picked again on its claim alone.
+What the implement says of its sections, heard by AgIO on the ISOBridge (UDP 9200): after a change, and every 2 s. The address claims come first: a known implement is picked again on its claim alone. It was PGN 0xF8 until January 2027: AOG-TaskController is to use that one for the sizes of the implement (its issue 232). AgIO and AgOpenGPS have to come from the same version.
 
 The rates it says it applies (DDI 2, 7 and 12: volume, mass, count per area, any element) come in messages of their own, about once a second. AgOpenGPS makes the map of what was applied from them (`<field>/applied/`).
 

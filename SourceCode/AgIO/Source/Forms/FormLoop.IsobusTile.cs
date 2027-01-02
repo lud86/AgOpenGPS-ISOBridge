@@ -37,12 +37,12 @@ namespace AgIO
 
             isobusForm.AutoIpProvider = GetAutoModuleIp;
             isobusForm.StateChanged += UpdateIsobusTile;
-            isobusForm.SendImplementToAog = frames => SendToAog(248, frames);
+            isobusForm.SendImplementToAog = frames => SendToAog(226, frames);
             isobusForm.SendBridgeToAog = bridge => SendToAog(249, bridge.GetAddressBytes());
             UpdateIsobusTile();
         }
 
-        // PGN 248: what the ISOBUS implement says of its sections, one CAN frame after the other (4 bytes of identifier, 8 of data)
+        // PGN 226: what the ISOBUS implement says of its sections, one CAN frame after the other (4 bytes of identifier, 8 of data)
         // PGN 249: the ISOBridge's IP address, 4 bytes
         private void SendToAog(byte pgn, byte[] frames)
         {

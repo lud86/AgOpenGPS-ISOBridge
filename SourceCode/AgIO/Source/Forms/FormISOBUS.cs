@@ -37,7 +37,7 @@ namespace AgIO
         public bool StoppedUnexpectedly { get; private set; }
 
         // ---- What the implement says of its sections (a spreader's pattern), heard on the ISOBridge next to the TC ----
-        public Action<byte[]> SendImplementToAog;             // set by FormLoop: the data of PGN 248
+        public Action<byte[]> SendImplementToAog;             // set by FormLoop: the data of PGN 226
         private readonly LiveGeometry implementGeometry = new LiveGeometry();
         private readonly LiveRates implementRates = new LiveRates();
         private volatile bool ratesHeard;
